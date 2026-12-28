@@ -1,0 +1,92 @@
+--- a/src/ws6/translations.h
++++ b/src/ws6/translations.h
+@@ -274,3 +274,9 @@ TXT(HELP_COLOUR_VISION,
+     IT("Colori più facili da distinguere: deuteranopia (rosso / verde), tritanopia (blu / giallo), acromatopsia (grigi)."),
+     ES("Colores más fáciles de distinguir: deuteranopía (rojo / verde), tritanopía (azul / amarillo), acromatopsia (grises)."),
+     PL("Kolory łatwiejsze do odróżnienia: deuteranopia (czerwony / zielony), tritanopia (niebieski / żółty), achromatopsja (szarości)."))
++
++/* ---- Example: Options > Picture Settings ---- */
++TXT(PICTURE_SETTINGS, EN("Picture Settings"), FR("Réglages de l'image"), DE("Bild-Einstellungen"), IT("Impostazioni immagine"), ES("Ajustes de imagen"), PL("Ustawienia obrazu"))
++TXT(PICTURE_SETTINGS_HELP,
++    EN("Brightness, contrast, colours, CRT look and text weight."),
++    ES("Brillo, contraste, colores, aspecto CRT y grosor del texto."))
+--- a/src/ws6/ws6.c
++++ b/src/ws6/ws6.c
+@@ -18239,16 +18239,17 @@ DWORD __cdecl opt_list(DWORD list, DWORD *ids, DWORD a
+     DWORD mine[16];
+     if (*(int *)0x03A70CA8 == 6 && count == 6) {
+         memcpy(mine, ids, 6 * sizeof(DWORD));
++        mine[7] = 0x00060001;
+         mine[6] = 0x00060001;           /* a loaded record (0xF0000 is not loaded here; a copied record crashed) */
+         ids = mine;
+-        count = 7;
++        count = 8;
+     }
+     list = ((DWORD (__cdecl *)(DWORD, DWORD *, DWORD, DWORD, DWORD))0x00B04120)(list, ids, a3, count, a5);
+-    if (count == 7 && *(int *)0x03A70CA8 == 6 && list && !IsBadReadPtr((void *)list, 0x80 + 7 * 0x7C)) {
++    if (count == 8 && *(int *)0x03A70CA8 == 6 && list && !IsBadReadPtr((void *)list, 0x80 + 8 * 0x7C)) for (int row = 6; row < 8; row++) {
+         /* row 6's text: row object [list + 0x80 + row * 0x7C] (passed to 957630), its text object at +0x54
+          * (957630 -> 9560D0 reads the string at text + 0x18). Set only if it still reads "Sound Settings"
+          * (2026-12-12: the row object itself is not a text object, 955B80 on it crashed). */
+-        DWORD ro = *(DWORD *)(list + 0x80 + 6 * 0x7C), t = 0;
++        DWORD ro = *(DWORD *)(list + 0x80 + row * 0x7C), t = 0;
+         const char *cur = NULL;
+         if (ro && !IsBadReadPtr((void *)ro, 0x58)) t = *(DWORD *)(ro + 0x54);
+         if (t && !IsBadReadPtr((void *)t, 0x70)) cur = *(const char **)(t + 0x18);
+@@ -18259,7 +18260,7 @@ DWORD __cdecl opt_list(DWORD list, DWORD *ids, DWORD a
+         const char *snd = rec && !IsBadReadPtr((void *)rec, 12) ? *(const char **)(rec + 8) : NULL;
+         if (cur && snd && !IsBadStringPtrA(cur, 64) && !IsBadStringPtrA(snd, 64) && !strcmp(cur, snd)) {
+             lg("OPTIONS row 6 text %08lX: \"%s\" -> \"%s\"\n", t, cur, tx(T_GRAPHICS_SETTINGS));
+-            ((void (__cdecl *)(DWORD, const char *))0x00955B80)(t, tx(T_GRAPHICS_SETTINGS));
++            ((void (__cdecl *)(DWORD, const char *))0x00955B80)(t, tx(row == 6 ? T_GRAPHICS_SETTINGS : T_PICTURE_SETTINGS));
+         } else lg("OPTIONS row 6: text not found (row %08lX text %08lX) - label left\n", ro, t);
+     }
+     return list;
+@@ -19598,10 +19599,10 @@ static int ms_page(HWND w, UINT m, LPARAM lp)
+         /* boxes measured at 1920x800 (OPTIONS) and 1920x1080 (MODE SELECT), 2026-12-13: centres y = -160.2 + 30 * row,
+          * x -238 .. -46. Rows = entries 0 .. n-1 (n = D5AB98[main]); OPTIONS shows 0, 2, 3, 4, 5, 8, 9 (1, 6, 7
+          * skipped) */
+-        static const signed char opt_ent[7] = {0, 2, 3, 4, 5, 8, 9};
++        static const signed char opt_ent[8] = {0, 2, 3, 4, 5, 8, 9, 10};
+         int cur = *(int *)0x03A79B44, main = *(int *)0x03A70CA8, n, ent;
+         if (main < 0 || main > 11) return 0;
+-        n = main == 6 ? 7 : *(BYTE *)(0x00D5AB98 + main);
++        n = main == 6 ? 8 : *(BYTE *)(0x00D5AB98 + main);
+         if (n <= 0 || n > 12) return 0;
+         if (ms_cur >= 0 || ms_qh != ms_qt) return m == WM_LBUTTONDOWN;
+         if (!ms_virt(w, lp, &vx, &vy)) return 0;
+@@ -19763,7 +19764,7 @@ int __cdecl ss_page(void)
+     int st = *(int *)0x03A7B8D8, r;
+     if (st == 0) {
+         ss_mm = 1;
+-        gs_pg = 0;
++        gs_pg = *(int *)0x03A79B44 == 10;
+         ss_mm_done = 0;
+         ss_val_n = 0;
+         memset(ss_val_obj, 0, sizeof ss_val_obj);
+@@ -19984,6 +19985,7 @@ const char *__cdecl help_pick(DWORD id)
+ {
+     int c = *(signed char *)0x03A7B8C8;
+     if (id == 0x7E570001) return tx(T_GRAPHICS_SETTINGS_HELP);
++    if (!ss_mm && id && *(int *)0x03A70CA8 == 6 && *(int *)0x03A79B44 == 10) return tx(T_PICTURE_SETTINGS_HELP);
+     if (ss_mm && id && *(int *)0x03A7B8D8 >= 1 && *(int *)0x03A7B8D8 <= 2 && c >= 1 && c < GS_N) { int h = gs_help[gs_disp[c]]; return h < 0 ? "" : tx(h); }
+     return NULL;
+ }
+@@ -20012,7 +20014,7 @@ __attribute__((naked)) void slot_stub(void)
+     __asm__ volatile(
+         "movl 0x03A79B44, %eax\n\t"
+         "cmpl $9, %eax\n\t"
+-        "jne 1f\n\t"
++        "jb 1f\n\t"
+         "call _ss_page\n\t"
+         "xorl %eax, %eax\n\t"
+         "ret\n"
+@@ -21779,7 +21781,7 @@ static const PATCH patches[] = {
+     {0x00955B80, "text setter", 5, {0x57,0x8B,0x7C,0x24,0x08}, {0xE9,0,0,0,0}},
+     /* 5.x main menu Options: Screen Settings entry */
+     {0x009D9329, "options list", 5, {0xE8,0xF2,0xAD,0x12,0x00}, {0xE8,0,0,0,0}},
+-    {0x00D5AB9E, "options count", 1, {0x09}, {0x0A}},
++    {0x00D5AB9E, "options count", 1, {0x09}, {0x0B}},
+     {0x00D5ACFC, "options help", 4, {0,0,0,0}, {0x01,0x00,0x57,0x7E}},
+     {0x009C2740, "help text", 6, {0x8B,0x44,0x24,0x04,0x85,0xC0}, {0xE9,0,0,0,0,0x90}},
+     {0x009D7260, "options slot", 5, {0xA1,0x44,0x9B,0xA7,0x03}, {0xE9,0,0,0,0}},

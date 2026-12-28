@@ -1,0 +1,80 @@
+--- a/src/ws6/translations.h
++++ b/src/ws6/translations.h
+@@ -274,3 +274,6 @@ TXT(HELP_COLOUR_VISION,
+     IT("Colori più facili da distinguere: deuteranopia (rosso / verde), tritanopia (blu / giallo), acromatopsia (grigi)."),
+     ES("Colores más fáciles de distinguir: deuteranopía (rojo / verde), tritanopía (azul / amarillo), acromatopsia (grises)."),
+     PL("Kolory łatwiejsze do odróżnienia: deuteranopia (czerwony / zielony), tritanopia (niebieski / żółty), achromatopsja (szarości)."))
++
++/* ---- Example: Frame Rate Counter ---- */
++TXT(FPS_COUNTER, EN("Frame Rate Counter"), FR("Compteur d'images/s"), DE("Bildratenanzeige"), IT("Contatore fotogrammi"), ES("Contador de fotogramas"), PL("Licznik klatek"))
+--- a/src/ws6/ws6.c
++++ b/src/ws6/ws6.c
+@@ -320,13 +320,13 @@ static const BYTE gs_rows[2][GS_MAX] = {{0, 2, 5, 1, 6
+ #if GS_UI
+     3,
+ #endif
+-    14, 13, 15, 16}, {0, 7, 9, 10, 12, 8, 19, 17}};
++    14, 13, 15, 16}, {0, 7, 9, 10, 12, 8, 19, 17, 18}};
+ #define gs_disp gs_rows[gs_pg]
+ #define GS_N (gs_pg ? 1 + PIC_N : 8 + GS_FL + GS_UI)   /* this page's rows, OK included */
+ #define GS_UP 24.0f                     /* the page is drawn this many units higher (centred with 9 rows); the same on both
+                                          * pages, so the top stays where it is */
+ /* The picture settings, shown on page 2 of Graphics Settings and of the match's Screen Settings (user 2026-12-25) */
+-enum { PIC_BRIGHT, PIC_CONTRAST, PIC_SATUR, PIC_HUE, PIC_CRT, PIC_VISION, PIC_BOLD, PIC_N };
++enum { PIC_BRIGHT, PIC_CONTRAST, PIC_SATUR, PIC_HUE, PIC_CRT, PIC_VISION, PIC_BOLD, PIC_FPS, PIC_N };
+ /* ---- Texts of the added menus and rows: translations.h (user 2026-12-25) ------------------------------------------------
+  * tx(T_NAME) = the text in the game's menu language, English when it has none. The language is the game's own (65C510(1),
+  * which reads 1030EDC: 0 English, 1 French, 2 German, 3 Italian, 4 Spanish, 9 Polish; 65C510(0) is the commentary's) */
+@@ -368,12 +368,12 @@ static const char *const vis_names[4] = {"Off", "Deute
+ /* the ini's words, always English; the texts shown are vis_text */
+ static const short vis_text[4] = {T_OFF, T_DEUTERANOPIA, T_TRITANOPIA, T_ACHROMATOPSIA};
+ static const char *const vis_names[4] = {"Off", "Deuteranopia", "Tritanopia", "Achromatopsia"};
+-static const short pic_label[PIC_N] = {T_BRIGHTNESS, T_CONTRAST, T_SATURATION, T_HUE, T_CRT_MODE, T_COLOUR_VISION, T_BOLD_TEXT};
++static const short pic_label[PIC_N] = {T_BRIGHTNESS, T_CONTRAST, T_SATURATION, T_HUE, T_CRT_MODE, T_COLOUR_VISION, T_BOLD_TEXT, T_FPS_COUNTER};
+ static const short crt_names[3] = {T_OFF, T_CRT_FLAT, T_CRT_CURVED};     /* user 2026-12-25; Curvature 0 or more in the ini */
+-static const BYTE pic_max[PIC_N] = {20, 20, 20, 20, 2, 3, 1};      /* values 0 .. */
+-static const BYTE pic_wrap[PIC_N] = {0, 0, 0, 0, 1, 1, 1};
+-static const BYTE pic_slot[PIC_N] = {7, 9, 10, 12, 8, 19, 17};      /* Graphics Settings slots */
+-static int pic_slider(int i) { return i != PIC_HUE && i != PIC_CRT && i != PIC_VISION && i != PIC_BOLD; }
++static const BYTE pic_max[PIC_N] = {20, 20, 20, 20, 2, 3, 1, 1};      /* values 0 .. */
++static const BYTE pic_wrap[PIC_N] = {0, 0, 0, 0, 1, 1, 1, 1};
++static const BYTE pic_slot[PIC_N] = {7, 9, 10, 12, 8, 19, 17, 18};      /* Graphics Settings slots */
++static int pic_slider(int i) { return i != PIC_HUE && i != PIC_CRT && i != PIC_VISION && i != PIC_BOLD && i != PIC_FPS; }
+ static int pic_get(int i);
+ static void ss2_tick(void);
+ static void pic_set(int i, int v);
+@@ -18297,7 +18297,7 @@ static int pic_get(int i)
+ static int pic_get(int i)
+ {
+     int v = i == PIC_BRIGHT ? bright_get() : i == PIC_CONTRAST ? opt.contrast : i == PIC_SATUR ? opt.saturation :
+-            i == PIC_HUE ? opt.hue + 10 : i == PIC_CRT ? (opt.crt ? opt.crt_curve ? 2 : 1 : 0) : i == PIC_BOLD ? opt.font_bold : opt.vision;
++            i == PIC_HUE ? opt.hue + 10 : i == PIC_CRT ? (opt.crt ? opt.crt_curve ? 2 : 1 : 0) : i == PIC_BOLD ? opt.font_bold : i == PIC_FPS ? opt.show_fps : opt.vision;
+     return v < 0 ? 0 : v > pic_max[i] ? pic_max[i] : v;
+ }
+ static void pic_set(int i, int v)       /* in use and in the ini at once */
+@@ -18320,6 +18320,7 @@ static void pic_set(int i, int v)       /* in use and 
+         opt.font_weight = v ? 700 : opt.font_wt_ini;
+         ini_put("Font", "Bold", v);
+         break;
++    case PIC_FPS: opt.show_fps = v; ini_put(S_FPS, "ShowFPS", v); break;
+     case PIC_VISION: opt.vision = v; WritePrivateProfileStringA(S_GFX, "ColourBlindnessMode", vis_names[v], ini_path); break;
+     }
+     ini_changed();                                      /* our own write: no reload */
+@@ -18330,7 +18331,7 @@ static void pic_text(int i, char *o)    /* sliders: on
+     int v = pic_get(i);
+     if (pic_slider(i)) strcpy(o, "0");
+     else if (i == PIC_HUE) sprintf(o, v > 10 ? "+%d" : "%d", v - 10);
+-    else strcpy(o, tx(i == PIC_CRT ? crt_names[v] : i == PIC_BOLD ? (v ? T_ON : T_OFF) : vis_text[v]));
++    else strcpy(o, tx(i == PIC_CRT ? crt_names[v] : i == PIC_BOLD || i == PIC_FPS ? (v ? T_ON : T_OFF) : vis_text[v]));
+ }
+ static int ss_mm;
+ static void bright_apply(void)
+@@ -19979,7 +19980,7 @@ static const short gs_help[GS_SLOTS] = {-1, T_HELP_RES
+ static const short gs_help[GS_SLOTS] = {-1, T_HELP_RESOLUTION_SCALE, T_HELP_WINDOW_MODE, T_HELP_GAMEPLAY_UI_SCALE,   /* by slot, -1 = none */
+     T_HELP_RENDERING_QUALITY, T_HELP_RESOLUTION, T_HELP_VSYNC, T_HELP_BRIGHTNESS, T_HELP_CRT_MODE, T_HELP_CONTRAST,        /* 4 .. 9 */
+     T_HELP_SATURATION, T_HELP_FRAME_LIMIT, T_HELP_HUE, T_HELP_HIGH_RES_ASSETS, T_HELP_ANISOTROPIC, T_HELP_FPS_COUNTER,     /* 10 .. 15 */
+-    T_HELP_SKIP_DEMO, T_HELP_BOLD_TEXT, -1, T_HELP_COLOUR_VISION};                                                                      /* 16 .. 19 */
++    T_HELP_SKIP_DEMO, T_HELP_BOLD_TEXT, T_HELP_FPS_COUNTER, T_HELP_COLOUR_VISION};                                                                      /* 16 .. 19 */
+ const char *__cdecl help_pick(DWORD id)
+ {
+     int c = *(signed char *)0x03A7B8C8;

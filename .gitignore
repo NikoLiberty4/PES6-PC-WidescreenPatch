@@ -1,0 +1,15 @@
+# Builds and release ZIPs
+/build/
+/release/
+# PES 6's own match pictures: tools/extract_match.py takes them out of your copy of the game
+/src/ws6/match_orig.bin
+# Game files, wherever they are
+*.iso
+*.afs
+*.img
+PES6.exe
+*.reg
+# Scripts for your own computers
+/tools/local/
+.DS_Store
+__pycache__/

@@ -1,0 +1,117 @@
+--- a/src/ws6/translations.h
++++ b/src/ws6/translations.h
+@@ -274,3 +274,9 @@ TXT(HELP_COLOUR_VISION,
+     IT("Colori più facili da distinguere: deuteranopia (rosso / verde), tritanopia (blu / giallo), acromatopsia (grigi)."),
+     ES("Colores más fáciles de distinguir: deuteranopía (rojo / verde), tritanopía (azul / amarillo), acromatopsia (grises)."),
+     PL("Kolory łatwiejsze do odróżnienia: deuteranopia (czerwony / zielony), tritanopia (niebieski / żółty), achromatopsja (szarości)."))
++
++/* ---- Example: Intro Video ---- */
++TXT(INTRO_VIDEO, EN("Intro Video"), FR("Vidéo d'introduction"), DE("Intro-Video"), IT("Video introduttivo"), ES("Vídeo de introducción"), PL("Film początkowy"))
++TXT(HELP_INTRO_VIDEO,
++    EN("Off: the intro video at the start is skipped."),
++    ES("Off: se omite el vídeo de introducción al empezar."))       /* no other languages yet: they show the English */
+--- a/src/ws6/ws6.c
++++ b/src/ws6/ws6.c
+@@ -320,9 +320,9 @@ static const BYTE gs_rows[2][GS_MAX] = {{0, 2, 5, 1, 6
+ #if GS_UI
+     3,
+ #endif
+-    14, 13}, {0, 7, 9, 10, 12, 8, 19, 17}};
++    14, 13, 15}, {0, 7, 9, 10, 12, 8, 19, 17}};
+ #define gs_disp gs_rows[gs_pg]
+-#define GS_N (gs_pg ? 1 + PIC_N : 8 + GS_FL + GS_UI)   /* this page's rows, OK included */
++#define GS_N (gs_pg ? 1 + PIC_N : 9 + GS_FL + GS_UI)   /* this page's rows, OK included */
+ #define GS_UP 24.0f                     /* the page is drawn this many units higher (centred with 9 rows); the same on both
+                                          * pages, so the top stays where it is */
+ /* The picture settings, shown on page 2 of Graphics Settings and of the match's Screen Settings (user 2026-12-25) */
+@@ -379,7 +379,7 @@ static float gs_u;                      /* menu render
+ static void pic_set(int i, int v);
+ static void pic_text(int i, char *o);
+ static float gs_u;                      /* menu render target pixels per unit (this frame) */
+-static BYTE pic_row[PIC_N][16], ss_fl_row[16], ss_hr_row[16], ss_af_row[16];   /* our rows' records, past SS_TAB */
++static BYTE pic_row[PIC_N][16], ss_fl_row[16], ss_hr_row[16], ss_af_row[16], ss_iv_row[16];   /* our rows' records, past SS_TAB */
+ static int ss_mm;
+ static int xi_ran, xi_n, xi_fixes, patched;   /* XInput pads (see xi_init) */
+ void __cdecl xi_init(void);
+@@ -18806,7 +18806,7 @@ static BYTE *gs_slot(int L)
+ {
+     int i;
+     for (i = 0; i < PIC_N; i++) if (pic_slot[i] == L) return pic_row[i];
+-    return L == 11 ? ss_fl_row : L == 13 ? ss_hr_row : L == 14 ? ss_af_row : SS_TAB + L * 16;
++    return L == 11 ? ss_fl_row : L == 13 ? ss_hr_row : L == 14 ? ss_af_row : L == 15 ? ss_iv_row : SS_TAB + L * 16;
+ }
+ static void gs_place(void);
+ static void gs_page_text(void);
+@@ -18894,6 +18894,9 @@ static void ss_af_show(void)
+     if (ss_mm_af) sprintf(v, "%dx", af_vals[ss_mm_af]);
+     gs_str(ss_af_text, v);
+ }
++static DWORD ss_iv_text;                /* Intro Video: value text */
++static int ss_mm_iv;                    /* value shown, applied on OK */
++static void ss_iv_show(void) { gs_str(ss_iv_text, tx(ss_mm_iv ? T_ON : T_OFF)); }
+ static void pic_show(int i)
+ {
+     char v[64];
+@@ -18928,6 +18931,8 @@ static void ss_mm_setup(void)
+     own_row(ss_af_row, ss_mm_af, 4, 0);
+     ss_mm_hr = opt.highres;
+     own_row(ss_hr_row, ss_mm_hr, 1, 1);
++    ss_mm_iv = !opt.skip_video;
++    own_row(ss_iv_row, ss_mm_iv, 1, 1);
+     ss_hr_row[0xC] = !as_dll;                   /* no assets DLL: greyed, the cursor skips it (user 2026-12-26) */
+     ss_mm_fl = fl_index(opt.frame_limit);
+     own_row(ss_fl_row, ss_mm_fl, 6, 0);
+@@ -18984,6 +18989,8 @@ static void ss_mm_apply(void)
+         if (v != ss_mm_af) { ss_mm_af = v; ss_af_show(); }
+         v = *(short *)(ss_hr_row + 2) != 0;
+         if (v != ss_mm_hr) { ss_mm_hr = v; ss_hr_show(); }
++        v = *(short *)(ss_iv_row + 2) != 0;
++        if (v != ss_mm_iv) { ss_mm_iv = v; ss_iv_show(); }
+         v = *(short *)(ss_fl_row + 2);
+         if (v < 0) v = 0;
+         if (v > 6) v = 6;
+@@ -19672,6 +19679,7 @@ static void ss_mm_commit(void)
+     if ((ss_mm_wm == 1) != ini_borderless()) { ini_put(S_GFX, "Borderless", ss_mm_wm == 1); changed = 1; }
+     if (ss_mm_ui != opt.hud_scale) { opt.hud_scale = ss_mm_ui; ini_put(S_HUD, "UIScale", ss_mm_ui); changed = 1; }
+     if (ss_mm_vs != ini_vsync()) { ini_put(S_GFX, "VSync", ss_mm_vs); changed = 1; }
++    if (ss_mm_iv == opt.skip_video) { opt.skip_video = !ss_mm_iv; ini_put("Startup", "SkipIntroVideo", opt.skip_video); opt_patches(); changed = 1; }
+     if (ss_mm_af != af_index()) { opt.aniso = af_vals[ss_mm_af]; ini_put(S_GFX, "AnisotropicFiltering", opt.aniso); changed = 1; }
+     if (GS_FL && fl_vals[ss_mm_fl] != (opt.frame_limit > 0 ? opt.frame_limit : 60)) {
+         opt.frame_limit = fl_vals[ss_mm_fl];
+@@ -19882,7 +19890,7 @@ int __cdecl ss_page(void)
+             }
+             ss_vs_text = 0;
+             memset(gs_pic_text, 0, sizeof gs_pic_text);
+-            ss_hr_text = ss_af_text = gs_page_tx = 0;
++            ss_hr_text = ss_af_text = ss_iv_text = gs_page_tx = 0;
+             ss_fl_text = 0;
+             if (A && !IsBadReadPtr(A, 0x28)) {   /* VSync: label like Quality's (element 4), value like element 9 */
+                 DWORD e3 = A[3], e4 = A[4], e9 = A[9];
+@@ -19906,6 +19914,9 @@ int __cdecl ss_page(void)
+                         gs_str(ss_text_new(e4, gs_heap[PIC_N][0], 30000), tx(T_ANISOTROPIC));
+                         ss_af_text = ss_text_new(e9, gs_heap[PIC_N][1], 30000);
+                         ss_af_show();
++                        gs_str(ss_text_new(e4, gs_heap[PIC_N + 1][0], 30000), tx(T_INTRO_VIDEO));
++                        ss_iv_text = ss_text_new(e9, gs_heap[PIC_N + 1][1], 30000);
++                        ss_iv_show();
+                         ss_q_text = ss_text_new(e9, gs_heap[PIC_N + 2][1], 30000);     /* Quality: centred as the other values */
+                         ss_q_show();
+                         gs_page_tx = ss_text_new(e9, gs_heap[PIC_N + 2][0], 30000);
+@@ -19933,7 +19944,7 @@ int __cdecl ss_page(void)
+     if (st == 3 && *(int *)0x03A7B8D8 == 0) {
+         ss_mm = 0;
+         memset(gs_pic_text, 0, sizeof gs_pic_text);
+-        ss_hr_text = ss_af_text = gs_page_tx = 0;
++        ss_hr_text = ss_af_text = ss_iv_text = gs_page_tx = 0;
+         ss_fl_text = 0;
+         gs_restore();
+         gs_pg = 0;
+@@ -19978,7 +19989,7 @@ static const short gs_help[GS_SLOTS] = {-1, T_HELP_RES
+  * past its end for row 7); row 0 keeps the game's "confirm / return" line */
+ static const short gs_help[GS_SLOTS] = {-1, T_HELP_RESOLUTION_SCALE, T_HELP_WINDOW_MODE, T_HELP_GAMEPLAY_UI_SCALE,   /* by slot, -1 = none */
+     T_HELP_RENDERING_QUALITY, T_HELP_RESOLUTION, T_HELP_VSYNC, T_HELP_BRIGHTNESS, T_HELP_CRT_MODE, T_HELP_CONTRAST,        /* 4 .. 9 */
+-    T_HELP_SATURATION, T_HELP_FRAME_LIMIT, T_HELP_HUE, T_HELP_HIGH_RES_ASSETS, T_HELP_ANISOTROPIC, T_HELP_FPS_COUNTER,     /* 10 .. 15 */
++    T_HELP_SATURATION, T_HELP_FRAME_LIMIT, T_HELP_HUE, T_HELP_HIGH_RES_ASSETS, T_HELP_ANISOTROPIC, T_HELP_INTRO_VIDEO,     /* 10 .. 15 */
+     -1, T_HELP_BOLD_TEXT, -1, T_HELP_COLOUR_VISION};                                                                      /* 16 .. 19 */
+ const char *__cdecl help_pick(DWORD id)
+ {

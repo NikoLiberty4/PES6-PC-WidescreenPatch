@@ -1,0 +1,36 @@
+--- a/src/ws6/ws6.c
++++ b/src/ws6/ws6.c
+@@ -589,7 +589,7 @@ static int cam_level(int v)
+ }
+ #define STAD_TABLE (*(BYTE **)0x01245FFC)
+ /* 4 since 2026-12-25: Competition Logo (13) is experimental, only in the ini (user) */
+-#define SS_EXTRA 4              /* Screen Settings rows added below the game's 9: Scoreboard and Name Plate Style (9, shown
++#define SS_EXTRA 5              /* Screen Settings rows added below the game's 9: Scoreboard and Name Plate Style (9, shown
+                                  * last, 2026-12-24: in place of Time and Score Layout and Name Plate Detail), UI Scale
+                                  * (10; also in Graphics Settings), CPU Player Name (11, 2026-12-22), Ball Marker (12, 2026-12-24),
+                                  * Competition Logo (13, below row 9, 2026-12-25) */
+@@ -11064,12 +11064,12 @@ static int ss_open(void);
+  * (cursor bar in ss_vis, letters and arrows in ss_place, up / down in ss_up / ss_down, mouse in ms_page). Match page only
+  * (9 rows); in Training it stays the last row */
+ static int ss_open(void);
+-static int ss_order(void) { return SS_EXTRA == 4 && ss_open() && *(int *)(ST->ss_obj + 0x20) == 9 && *(int *)(ST->ss_obj + 0x1C) == 0; }
++static int ss_order(void) { return SS_EXTRA == 5 && ss_open() && *(int *)(ST->ss_obj + 0x20) == 9 && *(int *)(ST->ss_obj + 0x1C) == 0; }
+ /* place -> logical row: Radar (0 .. 2), Name Plate, Stamina Gauge, Attack / Defence, Time, Score,
+  * Strategy Mark (8), Ball Marker (12), CPU Player Name (11), UI Scale (10),
+  * Scoreboard and Name Plate Style (9; under UI Scale since 2026-12-24), Competition Logo (13) */
+-#define SS_ROWS 13
+-static const BYTE ss_rows[SS_ROWS] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 11, 10, 9};
++#define SS_ROWS 14
++static const BYTE ss_rows[SS_ROWS] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 11, 10, 9, 13};
+ static int ss_vrow(int r) { int i; for (i = 0; i < SS_ROWS; i++) if (ss_rows[i] == r) return i; return r; }     /* logical -> place */
+ /* Page 2 (user 2026-12-25): the picture settings, rows as high as the game's own; L1 / R1 switch. The object's cursor
+  * stays on 9 (an added row, so ss_vis gives it our handlers) and ss_c2 is the row. The texts of the page not shown have
+@@ -20914,7 +20914,7 @@ static void ss2_build(BYTE *o, DWORD tl, DWORD tv, con
+     memset(ss2_txt, 0, sizeof ss2_txt);
+     memset(&ss2_no, 0, sizeof ss2_no);
+     memset(&ss2_hd, 0, sizeof ss2_hd);
+-    if (*(int *)(o + 0x20) != 9 || SS_EXTRA != 4) return;
++    if (*(int *)(o + 0x20) != 9 || SS_EXTRA != 5) return;
+     if (!ss2_heap) ss2_heap = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (PIC_N + 2) * sizeof *ss2_heap);
+     if (!ss2_heap) return;
+     ss2_heap[PIC_N][1][0] = (*(short **)(tl + 8))[3];   /* the last game row's label / value y */
