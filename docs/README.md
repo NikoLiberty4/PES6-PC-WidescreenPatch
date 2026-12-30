@@ -27,6 +27,22 @@ Nearly every change you will want to make is in the core. It changes the game in
 2. **Drawing.** Each 2D piece the game draws passes through `h_DrawPrimitiveUP`, then `dpup_inner`, where it can be moved, scaled, replaced or left out.
 3. **Calling the game.** Lines such as `((void (__cdecl *)(DWORD))0x009B8980)(0x8400F803)` call a function inside `PES6.exe` by address. That one plays a menu sound.
 
+### The canvas
+
+The game draws the whole frame, 3D and 2D, into a render target (the canvas), then stretches it over the back buffer. Left alone, it picks one of a few fixed sizes from Rendering Quality and Resolution: 1024x1024 or 2048x1024 at High.
+
+`gpic_tick`, called once per frame from `h_Present`, asks for exactly Resolution x Resolution Scale instead.
+
+- **Windowed and Borderless:** the loader has already scaled the back buffer (`rs_scale`), so the canvas takes the back buffer's size.
+- **Fullscreen:** the back buffer has to be a mode of the screen, so the loader leaves it alone and `gpic_tick` scales the canvas only.
+
+- **How:** it writes the wanted size to `0x011631F8` (width) and `0x011631FC` (height). The game sees the change at the start of the next frame (`875330`) and makes the canvas and its depth buffer again. Any size works, not only powers of two.
+- **When not:** the game keeps its own size with High Resolution Menu Assets off, with Rendering Quality below High, or if the graphics card runs out of memory. A back buffer larger than the card's biggest texture gets the largest canvas of the same shape.
+- **In your code:** the current size is at `0x00F83FE0` (`RT_W`) and `0x00F83FE4`. It can be anything, so never compare with fixed pixels: work in fractions of the canvas. `HUD_BIG` is true above 1200 lines and picks the 4x sheets instead of the 2x ones.
+- **Do not make it larger than Resolution x Resolution Scale.** Until 2026-12-29 it was 4096x2048 from 900 lines up. That is four times the pixels of 1080p: on a handheld the graphics chip went from about 33% to 70%, for no visible gain in the HUD or menus. For smoother edges, players can raise Resolution Scale.
+
+To check it, look for `PICTURE` in the log: `PICTURE 1024x1024 -> 1920x1080 (back buffer 1920x1080)`.
+
 ## Files in `src/ws6`
 
 | File | Contents |

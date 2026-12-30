@@ -138,6 +138,7 @@ static int vsync(void);
  * thunk_reset then applies the new scale. */
 static int rs_cur = -1, rs_windowed;            /* scale the device was last created / reset with */
 static volatile int rs_req;                     /* 1 = reset wanted, 2 = Present reported "lost" */
+static void ini_seen(void);
 static int render_scale(void);
 static HRESULT (WINAPI *o_TestCooperativeLevel)(IDirect3DDevice8 *);
 static HRESULT WINAPI thunk_tcl(IDirect3DDevice8 *d)
@@ -192,6 +193,7 @@ static HRESULT WINAPI thunk_present(IDirect3DDevice8 *d, CONST RECT *a, CONST RE
     hooks_keep(d);
     if (++n % 30 == 0) {
         if (live_reload) core_check();
+        ini_seen();
         if (rs_cur >= 0 && !rs_req && ((rs_windowed && (render_scale() != rs_cur || borderless() != bl_cur)) ||
                                        vsync() != vs_cur)) {
             llog("RenderScale %d -> %d, Borderless %d -> %d, VSync %d -> %d: device reset requested\n", rs_cur,
@@ -240,6 +242,7 @@ static void rs_done(D3DPRESENT_PARAMETERS *pp, UINT ow, UINT oh, const char *why
 static UINT vs_apply(D3DPRESENT_PARAMETERS *pp)
 {
     UINT old = pp->FullScreen_PresentationInterval;
+    ini_seen();
     if (vsync() || old == D3DPRESENT_INTERVAL_IMMEDIATE) return ~0u;
     pp->FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
     return old;
@@ -321,18 +324,28 @@ static RECT bl_rect;
  * turn into vsync; full screen: ONE when supported); 0 = D3DPRESENT_INTERVAL_IMMEDIATE (a real D3D8 may refuse it in
  * windowed mode: then the create / reset is retried with the game's value). A change triggers the same game-driven
  * reset as RenderScale. */
-static int vsync(void)
+/* The three settings used here are kept until the ini's time changes (2026-12-29): reading them opens the file each time, six
+ * reads every 30 frames between the frame limiter and Present, and that picture came late. ini_seen looks at the time: at every
+ * device creation or reset and every 30 frames */
+static int iv_rs = 100, iv_bl, iv_vs = 1, iv_ok;
+static void ini_seen(void)
 {
+    static FILETIME last;
+    WIN32_FILE_ATTRIBUTE_DATA fa;
     char p[MAX_PATH];
+    int v;
     snprintf(p, MAX_PATH, "%swidescreen6.ini", L.dir);
-    return GetPrivateProfileIntA("Graphics", "VSync", GetPrivateProfileIntA("Widescreen", "VSync", 1, p), p) != 0;
+    if (!GetFileAttributesExA(p, GetFileExInfoStandard, &fa)) memset(&fa, 0, sizeof fa);
+    if (iv_ok && !CompareFileTime(&fa.ftLastWriteTime, &last)) return;
+    last = fa.ftLastWriteTime;
+    iv_ok = 1;
+    iv_vs = GetPrivateProfileIntA("Graphics", "VSync", GetPrivateProfileIntA("Widescreen", "VSync", 1, p), p) != 0;
+    iv_bl = GetPrivateProfileIntA("Graphics", "Borderless", GetPrivateProfileIntA("Widescreen", "Borderless", 0, p), p) != 0;
+    v = GetPrivateProfileIntA("Graphics", "RenderScale", GetPrivateProfileIntA("Widescreen", "RenderScale", 100, p), p);
+    iv_rs = v < 25 ? 25 : v > 400 ? 400 : v;    /* 25 .. 400 since 2026-12-20 (a back buffer the GPU refuses: the unscaled size) */
 }
-static int borderless(void)
-{
-    char p[MAX_PATH];
-    snprintf(p, MAX_PATH, "%swidescreen6.ini", L.dir);
-    return GetPrivateProfileIntA("Graphics", "Borderless", GetPrivateProfileIntA("Widescreen", "Borderless", 0, p), p) != 0;
-}
+static int vsync(void) { if (!iv_ok) ini_seen(); return iv_vs; }
+static int borderless(void) { if (!iv_ok) ini_seen(); return iv_bl; }
 static int monitor_rect(RECT *rc)
 {
     MONITORINFO mi;
@@ -468,14 +481,7 @@ static void rs_done(D3DPRESENT_PARAMETERS *pp, UINT ow, UINT oh, const char *why
     llog("RenderScale %d%s (%s): game size %ux%u, rendering %ux%u\n", render_scale(), borderless() ? " borderless" : "",
          why, ow, oh, pp->BackBufferWidth, pp->BackBufferHeight);
 }
-static int render_scale(void)
-{
-    char p[MAX_PATH];
-    int v;
-    snprintf(p, MAX_PATH, "%swidescreen6.ini", L.dir);
-    v = GetPrivateProfileIntA("Graphics", "RenderScale", GetPrivateProfileIntA("Widescreen", "RenderScale", 100, p), p);
-    return v < 25 ? 25 : v > 400 ? 400 : v;    /* 25 .. 400 since 2026-12-20 (a back buffer the GPU refuses: the unscaled size) */
-}
+static int render_scale(void) { if (!iv_ok) ini_seen(); return iv_rs; }
 /* The game window's procedure lives here, not in the core (2026-12-17): d3d9 (under Microsoft's d3d8) hooks the
  * window on top of whatever hooked it before, so a core could never take its own hook out again and a reloaded core
  * was called through the old one's address (crashes). ld_proc stays for good and calls the core's procedure

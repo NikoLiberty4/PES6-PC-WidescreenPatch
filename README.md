@@ -1,9 +1,14 @@
+<p align="center">
+  <img src="docs/logo.png" width="560" alt="PES 6 Widescreen Patch logo">
+</p>
+
 # PES 6 Widescreen Patch (PC)
 
 Pro Evolution Soccer 6 on today's screens: modern resolutions, any aspect ratio, and menus and controls closer to what you expect from a current game. Think of it as PES 6 if it were re-released today as a remaster.
 
 > **In development.** This is an unofficial fan project, not affiliated with or endorsed by KONAMI. You need your own copy of the PC game.
 
+- [Comparison](#comparison)
 - [Download](#download)
 - [Compatibility](#compatibility)
 - [Features](#features)
@@ -16,6 +21,59 @@ Pro Evolution Soccer 6 on today's screens: modern resolutions, any aspect ratio,
 - [How it works](#how-it-works)
 - [How to build](#how-to-build)
 - [Credits](#credits)
+
+## Comparison
+
+The same screen at 16:9 in three versions: the original look, the widescreen patch, and the patch with the optional High Resolution Assets Pack.
+
+### Main menu
+
+<p align="center">
+  <img src="docs/comparisons/main-menu.jpg" width="720" alt="Main menu: Original, Widescreen, and Widescreen with High Resolution Menu Assets">
+</p>
+
+### Match settings
+
+<p align="center">
+  <img src="docs/comparisons/match-settings.jpg" width="720" alt="Match settings: Original, Widescreen, and Widescreen with High Resolution Menu Assets">
+</p>
+
+### Strategy
+
+<p align="center">
+  <img src="docs/comparisons/strategy.jpg" width="720" alt="Strategy menu: Original, Widescreen, and Widescreen with High Resolution Menu Assets">
+</p>
+
+### Kick-off
+
+<p align="center">
+  <img src="docs/comparisons/kick-off.jpg" width="720" alt="Kick-off: Original, Widescreen, and Widescreen with High Resolution Menu Assets">
+</p>
+
+### Classic and Modern
+
+The two choices of **Presentation Style**. Modern needs the High Resolution Assets Pack.
+
+<p align="center">
+  <img src="docs/comparisons/scoreboard.jpg" width="720" alt="Kick-off with the Classic and the Modern Presentation Style">
+</p>
+
+### Button prompts
+
+The prompts follow the controller or keyboard you are using. They also work without the High Resolution Assets Pack, except the PlayStation 3 ones: without it, you see the original yellow PS2 icons. The pictures were taken with it.
+
+<p align="center">
+  <img src="docs/comparisons/button-prompts.jpg" width="720" alt="Button prompts: PlayStation 3, Xbox, PlayStation 5, PlayStation 4, Switch Pro and keyboard">
+</p>
+
+### Memory use
+
+| | Original game | Widescreen patch | Patch + High Resolution Assets Pack |
+|---|---|---|---|
+| **Main menu** | 280 MB | 350 MB (+70 MB) | 435 MB (+155 MB) |
+| **Kick-off** | 385 MB | 450 MB (+65 MB) | 485 MB (+100 MB) |
+
+The game is a 32-bit program and can use up to 2 GB, so even with everything on, about three quarters stay free. Measured on a Mac with Wine, with the same teams and stadium each time, and rounded to 5 MB. This is the memory of the game's own process. Memory on the graphics card is not included; it grows with the resolution you choose.
 
 ## Download
 
@@ -44,11 +102,15 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 - **Any aspect ratio:** 4:3, 16:10, 16:9, and ultrawide 21:9 and 32:9. Menus and HUD keep their correct proportions instead of being stretched.
 - **Smoother frame pacing:** a new frame limiter replaces the original one, which could cause uneven movement on modern systems. The game still runs at 60 FPS.
 
+### Sound
+
+- **Sound on Mac, Linux and Steam Deck:** menu sounds, kicks, whistles and crowd effects play without extra setup. Under Wine and Proton they are normally missing or delayed. A fix for choppy commentary is included too.
+
 ### Controllers
 
 - **Xbox (XInput) controllers work right away**, with no setup in `settings.exe`.
 - **PlayStation 4, PlayStation 5 and Switch Pro controllers** have ready-made layouts. These have not been tested on real controllers yet.
-- **Button prompts match what you are using:** Xbox, PS4, PS5, Switch or keyboard. With Steam Input, every controller counts as Xbox; you can choose the prompts yourself in `widescreen6.ini`.
+- **Button prompts match what you are using:** Xbox, PS4, PS5, Switch or keyboard. With Steam Input, every controller counts as Xbox; you can choose the prompts yourself in `widescreen6.ini`, where you will also find the PS3 ones.
 - **Modern menu buttons:** on an Xbox controller, A confirms and B goes back.
 
 ### During a match
@@ -65,7 +127,12 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 **HUD**
 
 - **Power gauge** for the CPU as well as the player.
-- **With Name Plate off**, smaller gauges appear next to the player: power below, where it stays a little longer after a pass or shot, and stamina above.
+- **With Name Plate off**, smaller gauges appear next to the player, similar to PES 2011: power below, where it stays a little longer after a pass or shot, and stamina above.
+
+  <p align="center">
+    <img src="docs/features/power-gauge.gif" width="720" alt="Free kick with Name Plate off: the power gauge at Ronaldinho's feet">
+  </p>
+
 - **Two-legged ties:** the aggregate score is shown during the second leg.
 
 **Match length**
@@ -82,6 +149,10 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 
 - **Camera Zoom** and **Camera Height** can be set for each camera. The Vertical cameras have zoom only.
 
+<p align="center">
+  <img src="docs/features/camera-zoom-height.gif" width="720" alt="Changing Camera Zoom and Camera Height in the pause menu, with the match behind it">
+</p>
+
 **Screen Settings**
 
 | Setting | What is new |
@@ -91,6 +162,10 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 | Ball Marker | Shows or hides the yellow mark where a high ball comes down |
 | CPU Player Name | Shows or hides the name of the CPU's active player |
 | Gameplay UI Scale | Size of the HUD and pause menu during a match, from 50% to 100% (default) |
+
+<p align="center">
+  <img src="docs/features/ui-scale.gif" width="720" alt="Changing Gameplay UI Scale between 100% and 50%: the HUD and the pause menu change size">
+</p>
 
 A new second page has **Presentation Style** and the [picture settings](#picture-settings).
 
@@ -131,6 +206,10 @@ On the second page of both Graphics Settings and the pause menu's Screen Setting
 | Colour Blindness Mode | Off, Deuteranopia, Tritanopia, Achromatopsia |
 | 🎨 Bold Text | A bolder version of the new font |
 
+<p align="center">
+  <img src="docs/features/colour-blindness-mode.gif" width="720" alt="Changing Colour Blindness Mode in the pause menu: Off, Deuteranopia, Tritanopia and Achromatopsia change the colours of the whole picture">
+</p>
+
 ## How it works
 
 The patch never changes `PES6.exe` or the archives in the `dat` folder. It is a pair of DLLs that the game loads at start, and it changes the game only in memory, while it runs. The patch's settings are saved in `widescreen6.ini`. Resolution, full screen and rendering quality are settings the game already has, so they go into its own `settings.dat`.
@@ -153,6 +232,19 @@ flowchart LR
 3. **It reads and writes the game's own data.** For example, it scales the game's table of camera heights, and calls the game's own functions to play menu sounds.
 
 **Example, widescreen:** the game builds its 3D view for a 4:3 screen. Right after that, the patch narrows the horizontal scale to match your screen, so you see more of the pitch at the sides and nothing is stretched. 2D pieces are narrowed by the same amount and then placed where they belong, such as the edges of the screen.
+
+**Example, sharpness:** the game never draws straight to the screen. It draws each frame, match and menus alike, onto a hidden canvas, and then stretches that canvas over the screen. PES 6 only uses a few fixed canvas sizes, 2048x1024 at most, so at 1920x1080 some detail is always lost or blurred. With High Resolution Menu Assets on, the patch makes the canvas exactly the size of the picture on your screen: Resolution multiplied by Resolution Scale.
+
+| Resolution | Resolution Scale | Canvas |
+|---|---|---|
+| 1280x720 | 100% | 1280x720 |
+| 1920x1080 | 100% | 1920x1080 |
+| 1920x1080 | 200% | 3840x2160 |
+| 3840x2160 | 100% | 3840x2160 |
+
+This works in every window mode. In Fullscreen the picture sent to the screen keeps the screen's own size, and only the canvas follows the scale. With High Resolution Menu Assets off, or Rendering Quality below High, the game keeps its own canvas sizes, and Resolution Scale has no effect in Fullscreen.
+
+At 100%, each pixel is drawn once, at its final size. Letters and icons stay sharp, and the graphics chip does no more work than the resolution needs, which matters most on handhelds.
 
 ### How it was made
 

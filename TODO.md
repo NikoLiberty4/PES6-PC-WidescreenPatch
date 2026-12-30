@@ -11,6 +11,11 @@
 - [x] Free kick distance ("48M"): outline like the clock's.
 
 ## General
+- [ ] **NEXT WEEK (from 2027-01-04, NikoLiberty4 2026-12-29): multicore rendering.** Write the list of optimisation tasks that let the game draw on more than one processor core. Start from what is known: the game does its logic and all its drawing on one thread. Points to look at first:
+  - how a frame's time splits between match logic, building the draw calls and Direct3D itself (`[Debug] PerfLog`, on the handheld as well)
+  - whether the Direct3D calls can be recorded on the game's thread and carried out on a second one, and which calls need an answer at once (locks, reading back, queries)
+  - what the graphics layer (d3d8to9 / DXVK) already does on threads of its own, so that the work is not done twice
+  - Kitserver's own hooks on the same calls
 - [ ] LATER (NikoLiberty4 2026-12-26): leftover graphics beside the 4:3 area (League Simple Settings tick box; Master League setup, main page, My Team). The fix is written but off: `PARK_OUT` 0 at `park_out()` in src/ws6/ws6.c. Open: a test copy hung twice entering Edit after Training, cause not found; 18 repeat runs did not hang (10 with the fix, 8 without). To pick up: set `PARK_OUT` to 1, build, try Training then Edit in a test copy, look at the four pages, then ask NikoLiberty4 before installing.
 - [ ] Pictures with words in French, German, Italian and Polish (NikoLiberty4 2026-12-26: Spanish first, the rest later). The same 12 as in Spanish: position, formation_opd_00, game_01 (clock labels: `hud_labs` in ws6.c), tex_uni_01, lc_icon_m, mo_main00, ml_analysis_field, ml_my11, ml_parameter00, mc_jap, topmenu_logo, tr_msg_font. Needs those languages' PC text files (f_, g_, i_ ...); this copy has only e_text.afs and s_text.afs. Until then the game's own pictures show
 - [ ] Things the game parks outside the old 4:3 picture show at the sides (seen in Spanish 2026-12-26; English not checked): tick box right of Formation Settings > Simple Settings in a League; old answers ("P1", "Normal") at the right of the Master League setup; negotiation icons and "A menu ..." at the sides of the Master League main page; a button at the left of My Team

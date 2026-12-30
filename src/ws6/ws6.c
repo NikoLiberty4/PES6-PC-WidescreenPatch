@@ -221,20 +221,27 @@ static void lk_unhook(void)
     if (lk_vt) lk_set(lk_vt, lk_orig[0], lk_orig[1], lk_orig[2]);
     lk_vt = NULL;
 }
+static unsigned cur_tex_n = 1;          /* counts the texture changes: the size of the current one is asked only once (tex_size) */
 static HRESULT WINAPI h_SetTexture(IDirect3DDevice8 *d, DWORD stage, IDirect3DBaseTexture8 *tex)
 {
-    if (stage == 0) cur_tex = tex;
+    if (stage == 0) { cur_tex = tex; cur_tex_n++; }
     if ((frame_no < lk_until || fc_want()) && !lk_vt) lk_hook(tex);
     return o_SetTexture(d, stage, stage == 0 ? fc_swap(d, tex) : tex);
 }
 static void tex_size(UINT *w, UINT *h)
 {
+    static unsigned at;
+    static UINT w0, h0;
     D3DSURFACE_DESC sd;
-    *w = *h = 0;
-    if (cur_tex && IDirect3DBaseTexture8_GetType(cur_tex) == D3DRTYPE_TEXTURE &&
-        SUCCEEDED(IDirect3DTexture8_GetLevelDesc((IDirect3DTexture8 *)cur_tex, 0, &sd))) {
-        *w = sd.Width; *h = sd.Height;
+    if (at != cur_tex_n) {              /* many drawing calls ask for the same one (2026-12-29) */
+        at = cur_tex_n;
+        w0 = h0 = 0;
+        if (cur_tex && IDirect3DBaseTexture8_GetType(cur_tex) == D3DRTYPE_TEXTURE &&
+            SUCCEEDED(IDirect3DTexture8_GetLevelDesc((IDirect3DTexture8 *)cur_tex, 0, &sd))) {
+            w0 = sd.Width; h0 = sd.Height;
+        }
     }
+    *w = w0; *h = h0;
 }
 /* start-up timing (NikoLiberty4 2026-12-20: why the start screen takes a few seconds with logos / intro skipped): ms since
  * the process started, logged at every change of the game's top state during the first 60 s */
@@ -389,7 +396,7 @@ static int lg_cur(void)
     return v == 9 ? LG_PL : v >= 0 && v <= 4 ? v : LG_EN;
 }
 /* High Resolution Menu Assets: the redrawn pictures and the custom font are made and tested for English and Spanish only. With another
- * language they are off, as with HighRes 0, and the row is greyed; the ini keeps the user's choice (NikoLiberty4 2026-12-28). A new
+ * language they are off, as with HighResolutionMenuAssets 0, and the row is greyed; the ini keeps the user's choice (NikoLiberty4 2026-12-28). A new
  * language that is ready: add it here */
 static int hr_lang_used;                /* the answer ini_load worked with: frame_tick reads the ini again when it changes */
 static int hr_lang(void)
@@ -528,7 +535,7 @@ static struct {
     int crt;            /* [CRT] Enabled: consumer TV look (scanlines, mask, curved edges) on the final picture */
     int crt_curve;      /* [CRT] Curvature: bulge in percent 0 .. 200 (default 40 = slight, 2026-12-19; was 0 / 1, and 1
                          * still means 100, the old full bulge); corners always rounded */
-    int crt_vig;        /* [CRT] Vignette: darker edges and corners in percent, 0 .. 200 (100 = the look before the key, 2026-12-25) */
+    int crt_vig;        /* [CRT] Vignette: darker edges and corners in percent, 0 .. 200 (100 = the look before the key, 2026-12-25; default 150 since 2026-12-29, NikoLiberty4) */
     int crt_strength;   /* [CRT] Strength: percent, 0 .. 200 (scanline depth and mask) */
     int vision;         /* [Graphics] ColourBlindnessMode: 0 Off, 1 Deuteranopia, 2 Tritanopia, 3 Achromatopsia (2026-12-25) */
     int no_period;      /* [UI] ClockHalf 0: no 1st / 2nd (1Ex / 2Ex) label at the clock, the time moved into its place */
@@ -551,6 +558,7 @@ static struct {
     int teams;          /* [UI] ScoreboardTeams: 0 = flags / emblems, 1 = team names, 2 = initials (AUT) */
     int render_scale;   /* [Widescreen] RenderScale: back buffer size in percent of the window (loader, at start) */
     int perf_log;       /* [Debug] PerfLog: frame time split in the log */
+    int clock_shift;    /* [Debug] ClockShift: moves the limiter's marks by so many 1/10 ms (test, lm_run) */
     int game_limiter;   /* [Debug] GameLimiter: the game's own frame limiter instead of lm_run */
     int frame_limit;    /* [Widescreen] FrameLimit: frames per second of the game's own limiter (0 = the game's, 60) */
     int radar_off;      /* [UI] RadarOff: radar hidden (Screen Settings > Radar: the added "Off" option) */
@@ -567,7 +575,7 @@ static struct {
     int sb_log;         /* [Debug] ScoreLog: clock / score positions logged when they jump (2026-12-19) */
     int rd_log;         /* [Debug] RadarLog: radar panel position per frame around its appearance (kick-off jump, 2026-12-20) */
     int sharp_cursor;   /* [Assets] SharpCursor: the player cursor triangle drawn at 2x (2026-12-19) */
-    int highres;        /* [Assets] HighRes: 0 = original look (all redrawn assets and the custom font off), 1 = each its own setting */
+    int highres;        /* [Assets] HighResolutionMenuAssets: 0 = original look (all redrawn assets and the custom font off), 1 = each its own setting */
     int sharp_icons;    /* [Assets] SharpIcons: the menu icon sheet (Player Settings figures, '!' bubbles, triangle) from a built-in 4x sheet (2026-12-20) */
     int sharp_badges;   /* [Assets] SharpBadges: player position badges (CF, GK, ...) from a built-in 4x sheet (2026-12-20) */
     int keep_hud;       /* [Experimental] ContinuousScoreboard (experimental): clock and score stay on screen during the cut-ins of a match */
@@ -613,7 +621,8 @@ static struct {
     .pause_menu = 1, .hud_scale = 100, .skip_logos = 0, .skip_video = 0, .skip_demo = 0,
     .cam_h = {10, 10, 10, 10, 10, 15, 15, 15, 10, 10, 10, 10, 10}, .unlock_shop = 0,
     .cam = {9, 9, 9, 9, 10, 5, 5, 5, 10, 10, 10, 10, 10}};
-enum { IC_PS2, IC_AUTO, IC_XBOX, IC_PS, IC_SWITCH, IC_PS4, IC_KEY };   /* ButtonIcons values */
+enum { IC_PS3, IC_AUTO, IC_XBOX, IC_PS, IC_SWITCH, IC_PS4, IC_KEY,     /* ButtonIcons values */
+       IC_DS3 };                        /* only in xb_on: ButtonIcons PS3 with High Resolution Menu Assets on, drawn DualShock 3 buttons */
 static const int cam_h_def[13] = {10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10};   /* the original (NikoLiberty4 2026-12-27; Broadcasting had 15 = 125 %) */
 static char ini_path[MAX_PATH];
 /* ini layout of 2026-12-19 (NikoLiberty4): [Widescreen] split into [Widescreen] / [Graphics], [UI] into [HUD] /
@@ -685,12 +694,82 @@ static int menu_map;               /* [Debug] MenuMap = 1: log (and screenshot) 
 static int text_log_on;            /* [Debug] TextLog = 1: log each new string given to a text object (955B80) */
 static int show_all_hud;          /* [Debug] ShowAllHud: 1 = main HUD layer, 2 = second layer, 3 = both draw every sprite */
 static FILETIME ini_time;
+/* ---- Values of the ini kept in memory (2026-12-29) ----------------------------------------------------------------------------
+ * GetPrivateProfile* opens and reads the whole file each time. With two or more reads in every frame and eleven every half
+ * second that was most of the patch's own time per frame, and it came between the frame limiter and Present, so those pictures
+ * were shown late. A value read once is now kept until the file changes: its time is looked at every quarter of a second, and a
+ * write of our own drops everything at once (ini_drop). Only used on the game's own thread */
+#define IC_MAX 512
+static struct { char sec[24], key[32], *s; INT def, val; char kind; } ic_e[IC_MAX];     /* kind 1: number, 2: text */
+static int ic_n;
+static FILETIME ic_time;
+static DWORD ic_tick;
+static void ini_drop(void)
+{
+    int i;
+    for (i = 0; i < ic_n; i++) free(ic_e[i].s);
+    ic_n = 0;
+}
+static void ic_check(void)
+{
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    DWORD t = GetTickCount();
+    if (ic_n && t - ic_tick < 250) return;
+    ic_tick = t;
+    if (!GetFileAttributesExA(ini_path, GetFileExInfoStandard, &fa)) { ini_drop(); return; }
+    if (CompareFileTime(&fa.ftLastWriteTime, &ic_time)) { ini_drop(); ic_time = fa.ftLastWriteTime; }
+}
+static int ic_find(int kind, const char *sec, const char *key)
+{
+    int i;
+    for (i = 0; i < ic_n; i++) if (ic_e[i].kind == kind && !strcmp(ic_e[i].key, key) && !strcmp(ic_e[i].sec, sec)) return i;
+    return -1;
+}
+static int ic_add(int kind, const char *sec, const char *key)
+{
+    if (ic_n >= IC_MAX || strlen(sec) >= sizeof ic_e[0].sec || strlen(key) >= sizeof ic_e[0].key) return -1;
+    memset(&ic_e[ic_n], 0, sizeof ic_e[0]);
+    strcpy(ic_e[ic_n].sec, sec); strcpy(ic_e[ic_n].key, key); ic_e[ic_n].kind = (char)kind;
+    return ic_n++;
+}
+static UINT ini_int(const char *sec, const char *key, INT def, const char *path)
+{
+    int i;
+    UINT v;
+    ic_check();
+    if ((i = ic_find(1, sec, key)) >= 0 && ic_e[i].def == def) return ic_e[i].val;
+    v = GetPrivateProfileIntA(sec, key, def, path);
+    if (i >= 0 || (i = ic_add(1, sec, key)) >= 0) { ic_e[i].def = def; ic_e[i].val = (INT)v; }
+    return v;
+}
+/* a text: the file's own is kept, or that there is none (then the caller's default) */
+static DWORD ini_str(const char *sec, const char *key, const char *def, char *out, DWORD n, const char *path)
+{
+    static const char none[] = "\x01";
+    char v[512];
+    int i;
+    ic_check();
+    if ((i = ic_find(2, sec, key)) < 0) {
+        if (GetPrivateProfileStringA(sec, key, none, v, sizeof v, path) >= sizeof v - 1 || (i = ic_add(2, sec, key)) < 0 || !(ic_e[i].s = _strdup(v))) {
+            if (i >= 0) ic_n--;
+            return GetPrivateProfileStringA(sec, key, def, out, n, path);
+        }
+    }
+    snprintf(out, n, "%s", strcmp(ic_e[i].s, none) ? ic_e[i].s : def);
+    return (DWORD)strlen(out);
+}
+static BOOL ini_write(const char *sec, const char *key, const char *v, const char *path)
+{
+    BOOL ok = WritePrivateProfileStringA(sec, key, v, path);
+    ini_drop();
+    return ok;
+}
 static int first_run;      /* the ini was just created: first launch (first_run_apply) */
 /* The text of a new ini, and of an older one brought up to date (ini_migrate). Rules: no '=' in a comment (Wine's ini
  * functions take such a line for a key and respace it when they save) and no meaning in empty lines (they are dropped);
  * every key has its default in the comment. After a change here raise INI_VERSION and IniVersion at the end: existing files
  * are then written again with the user's values */
-#define INI_VERSION 22
+#define INI_VERSION 27
 /* [Graphics] ExtraResolutions of a new ini (NikoLiberty4 2026-12-28; until then 16:9 and 16:10 sizes in res_list, unseen): 16:9, 16:10,
  * 21:9, 32:9 */
 #define RES_DEFAULT \
@@ -724,7 +803,7 @@ static const char ini_default[] =
     "; In the game: Window Mode. (default 0; the first start of the patch turns it on)\r\n"
     "Borderless = 0\r\n"
     "; Size of the picture the game draws, in percent: 25 to 400. Above 100 is sharper and slower, below 100 is faster.\r\n"
-    "; In the game: Resolution Scale. (default 100)\r\n"
+    "; In Fullscreen only with HighResolutionMenuAssets on. In the game: Resolution Scale. (default 100)\r\n"
     "RenderScale = 100\r\n"
     "; Sizes that are always in the Resolution list, also when the screen does not report them: 16:9, 16:10, 21:9 and\r\n"
     "; 32:9. Add or remove sizes, separated by commas. With Window Mode Fullscreen only the sizes of the screen are there;\r\n"
@@ -764,15 +843,15 @@ static const char ini_default[] =
     "Strength = 100\r\n"
     "; How much the picture bulges, in percent: 0 (flat) to 200, 100 is strong. (default 40)\r\n"
     "Curvature = 40\r\n"
-    "; Darker edges and corners, in percent: 0 (none) to 200. (default 100)\r\n"
-    "Vignette = 100\r\n"
+    "; Darker edges and corners, in percent: 0 (none) to 200. (default 150)\r\n"
+    "Vignette = 150\r\n"
     "\r\n"
     "[HUD]\r\n"
     "; ---------- What is shown over a match. In the game: Screen Settings ----------\r\n"
     "; -- Scoreboard, name bars and radar --\r\n"
     "; Classic: the look of PES 6. Clock on the left, score on the right, flags, position badges.\r\n"
     "; Modern: the look of PES 2021. Score beside the clock, team initials, name bars at the sides with shirt numbers.\r\n"
-    "; Modern needs High Resolution Menu Assets (HighRes in [Assets]). While they are off the game shows Classic.\r\n"
+    "; Modern needs High Resolution Menu Assets (HighResolutionMenuAssets in [Assets]). While they are off the game shows Classic.\r\n"
     "; In the game: Graphics Settings or Screen Settings, Presentation Style. (default Classic)\r\n"
     "PresentationStyle = Classic\r\n"
     "; Clock and score in the top corners. 0: their original place. On screens wider than 16:9 they stop at the edge of\r\n"
@@ -875,7 +954,7 @@ static const char ini_default[] =
     "; Main switch for everything in this section, [Font] and [Textures]. 0: the original look of the game.\r\n"
     "; In the game: Graphics Settings, High Resolution Menu Assets. (default 1)\r\n"
     "; Made for English and Spanish so far: in the other languages the game keeps its original look.\r\n"
-    "HighRes = 1\r\n"
+    "HighResolutionMenuAssets = 1\r\n"
     "; Radar: pitch, dots and marker. (default 1)\r\n"
     "SharpRadar = 1\r\n"
     "; Position badges (CF, GK, DMF), dots on the strategy page and triangles on the statistics page. (default 1)\r\n"
@@ -930,7 +1009,8 @@ static const char ini_default[] =
     "; Menu buttons of an Xbox controller. Western: A accepts, B goes back. Japanese: B accepts, A goes back.\r\n"
     "; PS2: A accepts, Y goes back. The buttons in play stay the same. (default Western)\r\n"
     "XboxMenuButtons = Western\r\n"
-    "; Button pictures in menus: Auto (the device used last), Xbox, PlayStation (PS5), PS4, Switch, Keyboard or PS2.\r\n"
+    "; Button pictures in menus: Auto (the device used last), Xbox, PlayStation (PS5), PS4, PS3, Switch or Keyboard.\r\n"
+    "; PS3 needs HighResolutionMenuAssets; without it, it shows the original yellow PS2 buttons.\r\n"
     "; With Steam Input every controller counts as Xbox: choose the set here. (default Auto)\r\n"
     "ButtonIcons = Auto\r\n"
     "\r\n"
@@ -978,7 +1058,7 @@ static const char ini_default[] =
     "; F9 or L3 + R3 stops the whole game, the same again goes on. F10 lets one frame through while it is stopped. (default 0)\r\n"
     "FreezeFrame = 0\r\n"
     "; Layout of this file. The patch uses it to bring an older file up to date: do not change it\r\n"
-    "IniVersion = 22\r\n";
+    "IniVersion = 27\r\n";
 
 static float parse_aspect(const char *v)
 {
@@ -1058,7 +1138,9 @@ static const char *const ini_moved[][4] = {     /* key, old section, new section
     {"SharpBadges", "HUD", "Assets", 0}, {"ContinuousScoreboard", "HUD", "Experimental", 0},
     {"Crossfade", "HUD", "Experimental", 0}, {"CrossfadeTime", "HUD", "Experimental", 0},
     {"CompetitionLogo", "HUD", "Experimental", 0}, {"FlatStrategyLevels", "HUD", "Experimental", 0},
-    {"Enabled", "Mouse", "Experimental", "MouseInMenus"}, {"HighRes", "Textures", "Assets", 0},
+    {"Enabled", "Mouse", "Experimental", "MouseInMenus"}, {"HighRes", "Assets", "Assets", "HighResolutionMenuAssets"},
+    {"HighRes", "Textures", "Assets", "HighResolutionMenuAssets"},
+    {"HighResolutionAssets", "Assets", "Assets", "HighResolutionMenuAssets"},    /* 2026-12-29 only */
     {"SharpRadar", "Textures", "Assets", 0}, {"SharpBadges", "Textures", "Assets", 0},
     {"SharpCursor", "Textures", "Assets", 0}, {"SharpIcons", "Textures", "Assets", 0},
     {"EditModelZoom", "EditMode", "Menus", 0}, {"EditModelHorOffset", "EditMode", "Menus", 0},
@@ -1119,7 +1201,7 @@ static void res_merge(char *val, int size)
     }
     snprintf(val, size, "%s", o);
 }
-static int hr_font, hr_hd, hr_ini;      /* [Font] Enabled / [Textures] Enabled as set (HighRes 0 turns them off in use only) */
+static int hr_font, hr_hd, hr_ini;      /* [Font] Enabled / [Textures] Enabled as set (HighResolutionMenuAssets 0 turns them off in use only) */
 static void ini_migrate(void)
 {
     static INI_ENT ent[256];
@@ -1150,6 +1232,10 @@ static void ini_migrate(void)
     }
     for (i = 0; i < n && _stricmp(ent[i].key, "NamePlateStyle") && _stricmp(ent[i].key, "PresentationStyle"); i++) ;
     if (i < n && !_strnicmp(ent[i].val, "cu", 2)) strcpy(ent[i].val, "Classic");       /* Custom, removed 2026-12-27 */
+    {   /* ButtonIcons PS2 is called PS3 since 2026-12-29 */
+        INI_ENT *x = ini_find(ent, n, "Controller", "ButtonIcons");
+        if (x && !_stricmp(x->val, "PS2")) strcpy(x->val, "PS3");
+    }
     if (i == n && n < 256) {        /* PresentationStyle from the keys it replaced: Modern with the score beside the clock or shirt numbers */
         int m = 0;
         for (i = 0; i < n; i++)
@@ -1204,6 +1290,7 @@ static int ini_changed(void)
     if (!GetFileAttributesExA(ini_path, GetFileExInfoStandard, &fa)) return 0;
     if (!CompareFileTime(&fa.ftLastWriteTime, &ini_time)) return 0;
     ini_time = fa.ftLastWriteTime;
+    ini_drop();
     return 1;
 }
 static void ini_load(void)
@@ -1231,7 +1318,7 @@ static void ini_load(void)
         }
         /* Borderless (ini) is a windowed mode: start windowed even when settings.dat says full screen (Graphics
          * Settings writes Borderless = 0 when Fullscreen is chosen), so the choice holds without settings.dat too */
-        if (GetPrivateProfileIntA(S_GFX, "Borderless", 0, ini_path) && *(BYTE *)0x00F83EAA) {
+        if (ini_int(S_GFX, "Borderless", 0, ini_path) && *(BYTE *)0x00F83EAA) {
             *(BYTE *)0x00F83EAA = 0;
             lg("WINDOW Borderless in the ini: starting windowed\n");
         }
@@ -1242,56 +1329,56 @@ static void ini_load(void)
         if (!migrated) { migrated = 1; ini_migrate(); }
     }
     ini_changed();                      /* remember the time of the version read now */
-    opt.enabled = GetPrivateProfileIntA("Widescreen", "Enabled", 1, ini_path) != 0;
-    GetPrivateProfileStringA("Widescreen", "Aspect", "auto", v, sizeof v, ini_path);
+    opt.enabled = ini_int("Widescreen", "Enabled", 1, ini_path) != 0;
+    ini_str("Widescreen", "Aspect", "auto", v, sizeof v, ini_path);
     opt.aspect = parse_aspect(v);
-    opt.stadium = GetPrivateProfileIntA("Widescreen", "StadiumVisibility", 1, ini_path) != 0;
-    opt.backgrounds = GetPrivateProfileIntA(S_MENUS, "StretchBackgrounds", 1, ini_path) != 0;
-    opt.scoreboard = GetPrivateProfileIntA(S_HUD, "ScoreboardInCorner", 1, ini_path) != 0;
-    opt.pause_menu = GetPrivateProfileIntA(S_MENUS, "PauseMenuInCorner", 1, ini_path) != 0;
-    opt.menu_title = GetPrivateProfileIntA(S_MENUS, "MenuTitleInCorner", 1, ini_path) != 0;
-    opt.reebok = GetPrivateProfileIntA(S_MENUS, "ReebokLogo", 0, ini_path) != 0;
-    opt.load_bars = GetPrivateProfileIntA(S_MENUS, "LoadingBars", 0, ini_path) != 0;
-    opt.hud_scale = GetPrivateProfileIntA(S_HUD, "UIScale", 100, ini_path);
+    opt.stadium = ini_int("Widescreen", "StadiumVisibility", 1, ini_path) != 0;
+    opt.backgrounds = ini_int(S_MENUS, "StretchBackgrounds", 1, ini_path) != 0;
+    opt.scoreboard = ini_int(S_HUD, "ScoreboardInCorner", 1, ini_path) != 0;
+    opt.pause_menu = ini_int(S_MENUS, "PauseMenuInCorner", 1, ini_path) != 0;
+    opt.menu_title = ini_int(S_MENUS, "MenuTitleInCorner", 1, ini_path) != 0;
+    opt.reebok = ini_int(S_MENUS, "ReebokLogo", 0, ini_path) != 0;
+    opt.load_bars = ini_int(S_MENUS, "LoadingBars", 0, ini_path) != 0;
+    opt.hud_scale = ini_int(S_HUD, "UIScale", 100, ini_path);
     if (opt.hud_scale < 50) opt.hud_scale = 50;
     if (opt.hud_scale > 100) opt.hud_scale = 100;
-    opt.replay_ad = GetPrivateProfileIntA(S_HUD, "ReplaySponsor", 0, ini_path) != 0;
-    opt.comp_logo = GetPrivateProfileIntA("Experimental", "CompetitionLogo", 0, ini_path) != 0;
-    opt.ball_marker = GetPrivateProfileIntA(S_HUD, "BallMarker", 1, ini_path) != 0;
-    opt.cpu_stamina = GetPrivateProfileIntA(S_HUD, "CpuStamina", 1, ini_path) != 0;
-    opt.cpu_name = GetPrivateProfileIntA(S_HUD, "CpuPlayerName", 0, ini_path) != 0;
-    opt.cpu_gauge = GetPrivateProfileIntA(S_HUD, "CpuPowerGauge", 1, ini_path) != 0;
-    opt.flat_levels = GetPrivateProfileIntA("Experimental", "FlatStrategyLevels", 0, ini_path) != 0;
-    GetPrivateProfileStringA(S_HUD, "PresentationStyle", "Classic", v, sizeof v, ini_path);
+    opt.replay_ad = ini_int(S_HUD, "ReplaySponsor", 0, ini_path) != 0;
+    opt.comp_logo = ini_int("Experimental", "CompetitionLogo", 0, ini_path) != 0;
+    opt.ball_marker = ini_int(S_HUD, "BallMarker", 1, ini_path) != 0;
+    opt.cpu_stamina = ini_int(S_HUD, "CpuStamina", 1, ini_path) != 0;
+    opt.cpu_name = ini_int(S_HUD, "CpuPlayerName", 0, ini_path) != 0;
+    opt.cpu_gauge = ini_int(S_HUD, "CpuPowerGauge", 1, ini_path) != 0;
+    opt.flat_levels = ini_int("Experimental", "FlatStrategyLevels", 0, ini_path) != 0;
+    ini_str(S_HUD, "PresentationStyle", "Classic", v, sizeof v, ini_path);
     opt.style = v[0] == 'M' || v[0] == 'm' || v[0] == '1';
-    opt.no_period_ini = GetPrivateProfileIntA(S_HUD, "ClockHalf", 0, ini_path) == 0;
-    opt.radar_off = GetPrivateProfileIntA(S_HUD, "RadarOff", 0, ini_path) != 0;
-    opt.show_fps = GetPrivateProfileIntA(S_FPS, "ShowFPS", 0, ini_path) != 0;
+    opt.no_period_ini = ini_int(S_HUD, "ClockHalf", 0, ini_path) == 0;
+    opt.radar_off = ini_int(S_HUD, "RadarOff", 0, ini_path) != 0;
+    opt.show_fps = ini_int(S_FPS, "ShowFPS", 0, ini_path) != 0;
     /* [Font] (2026-12-13; the first tests used [UI] SharpFont / FontName / ..., still read as fallbacks) */
-    opt.sharp_font = GetPrivateProfileIntA("Font", "Enabled", GetPrivateProfileIntA("UI", "SharpFont", 1, ini_path), ini_path) != 0;
-    GetPrivateProfileStringA("UI", "FontName", FC_OWN, v, sizeof v, ini_path);
-    GetPrivateProfileStringA("Font", "Name", v, opt.font_name, sizeof opt.font_name, ini_path);
+    opt.sharp_font = ini_int("Font", "Enabled", ini_int("UI", "SharpFont", 1, ini_path), ini_path) != 0;
+    ini_str("UI", "FontName", FC_OWN, v, sizeof v, ini_path);
+    ini_str("Font", "Name", v, opt.font_name, sizeof opt.font_name, ini_path);
     if (!opt.font_name[0]) strcpy(opt.font_name, FC_OWN);
-    opt.font_size = GetPrivateProfileIntA("Font", "Size", GetPrivateProfileIntA("UI", "FontSize", 81, ini_path), ini_path);     /* 90 until 2026-12-25: at 81 tails and accents fit the row, centred as before (NikoLiberty4) */
+    opt.font_size = ini_int("Font", "Size", ini_int("UI", "FontSize", 81, ini_path), ini_path);     /* 90 until 2026-12-25: at 81 tails and accents fit the row, centred as before (NikoLiberty4) */
     if (opt.font_size < 60) opt.font_size = 60;
     if (opt.font_size > 120) opt.font_size = 120;
     {   /* Spacing = Game, or the font's side spaces in percent; the first tests used 0 / 1 (0 = Game, 1 = 100) */
         char sp[16];
-        GetPrivateProfileStringA("UI", "FontSpacing", "100", v, sizeof v, ini_path);
-        GetPrivateProfileStringA("Font", "Spacing", v, sp, sizeof sp, ini_path);
+        ini_str("UI", "FontSpacing", "100", v, sizeof v, ini_path);
+        ini_str("Font", "Spacing", v, sp, sizeof sp, ini_path);
         opt.font_track = atoi(sp);
         opt.font_spacing = _strnicmp(sp, "game", 4) != 0 && strcmp(sp, "0") != 0;
         if (opt.font_track <= 1) opt.font_track = 100;
         if (opt.font_track < 25) opt.font_track = 25;
         if (opt.font_track > 200) opt.font_track = 200;
     }
-    opt.font_weight = GetPrivateProfileIntA("Font", "Weight", GetPrivateProfileIntA("UI", "FontWeight", 500, ini_path), ini_path);
+    opt.font_weight = ini_int("Font", "Weight", ini_int("UI", "FontWeight", 500, ini_path), ini_path);
     if (opt.font_weight < 100) opt.font_weight = 100;
     if (opt.font_weight > 900) opt.font_weight = 900;
     opt.font_wt_ini = opt.font_weight;
-    opt.font_bold = GetPrivateProfileIntA("Font", "Bold", 0, ini_path) != 0;
+    opt.font_bold = ini_int("Font", "Bold", 0, ini_path) != 0;
     if (opt.font_bold) opt.font_weight = 700;
-    opt.font_width = GetPrivateProfileIntA("Font", "Width", 94, ini_path);
+    opt.font_width = ini_int("Font", "Width", 94, ini_path);
     if (opt.font_width < 70) opt.font_width = 70;
     if (opt.font_width > 130) opt.font_width = 130;
     /* the old built-in font with its default sizes: the new one, as wide (NikoLiberty4 2026-12-24) */
@@ -1300,161 +1387,162 @@ static void ini_load(void)
         opt.font_width = 94;
         opt.font_size = 81;
         ini_put("Font", "Size", 81);
-        WritePrivateProfileStringA("Font", "Name", FC_OWN, ini_path);
+        ini_write("Font", "Name", FC_OWN, ini_path);
         ini_put("Font", "Width", 94);
         lg("FONT %s in the ini: %s now\n", FC_OLD, FC_OWN);
     }
-    opt.font_height = GetPrivateProfileIntA("Font", "Height", 90, ini_path);
+    opt.font_height = ini_int("Font", "Height", 90, ini_path);
     if (opt.font_height < 70) opt.font_height = 70;
     if (opt.font_height > 130) opt.font_height = 130;
-    opt.font_fit = GetPrivateProfileIntA("Font", "Fit", GetPrivateProfileIntA("UI", "FontFit", 50, ini_path), ini_path);
+    opt.font_fit = ini_int("Font", "Fit", ini_int("UI", "FontFit", 50, ini_path), ini_path);
     {   /* High = 4x the game's pixels, Low = 2x; old numeric values 1 / 2 read as Low, anything else (old "HD") as High */
         char rs[16];
-        GetPrivateProfileStringA("Font", "Resolution", "Auto", rs, sizeof rs, ini_path);
+        ini_str("Font", "Resolution", "Auto", rs, sizeof rs, ini_path);
         opt.font_res = (!_stricmp(rs, "Low") || !strcmp(rs, "1") || !strcmp(rs, "2")) ? 2 : 4;
         opt.font_res_auto = !_stricmp(rs, "Auto");
         if (opt.font_res_auto) opt.font_res = *(int *)0x00F83FE4 > 1200 ? 4 : FONT_FINE;
     }
-    opt.hd_tex = GetPrivateProfileIntA("Textures", "Enabled", 0, ini_path) != 0;   /* off for now (2026-12-13) */
-    opt.hd_dump = GetPrivateProfileIntA("Textures", "Dump", 0, ini_path) != 0;
+    opt.hd_tex = ini_int("Textures", "Enabled", 0, ini_path) != 0;   /* off for now (2026-12-13) */
+    opt.hd_dump = ini_int("Textures", "Dump", 0, ini_path) != 0;
     if (opt.font_fit < 0) opt.font_fit = 0;
     if (opt.font_fit > 100) opt.font_fit = 100;
-    opt.max_detail = GetPrivateProfileIntA(S_GFX, "MaxDetail", 0, ini_path) != 0;
-    opt.aniso = GetPrivateProfileIntA(S_GFX, "AnisotropicFiltering", 16, ini_path);
+    opt.max_detail = ini_int(S_GFX, "MaxDetail", 0, ini_path) != 0;
+    opt.aniso = ini_int(S_GFX, "AnisotropicFiltering", 16, ini_path);
     if (opt.aniso < 2) opt.aniso = 0;
     if (opt.aniso > 16) opt.aniso = 16;
-    opt.show_info = GetPrivateProfileIntA("Debug", "ShowInfo", 0, ini_path) != 0;
-    opt.game_limiter = GetPrivateProfileIntA("Debug", "GameLimiter", 0, ini_path) != 0;
-    opt.perf_log = GetPrivateProfileIntA("Debug", "PerfLog", 0, ini_path) != 0;
-    opt.crt = GetPrivateProfileIntA("CRT", "Enabled", 0, ini_path) != 0;
-    opt.crt_strength = GetPrivateProfileIntA("CRT", "Strength", 100, ini_path);
-    opt.crt_curve = GetPrivateProfileIntA("CRT", "Curvature", 40, ini_path);
+    opt.show_info = ini_int("Debug", "ShowInfo", 0, ini_path) != 0;
+    opt.game_limiter = ini_int("Debug", "GameLimiter", 0, ini_path) != 0;
+    opt.clock_shift = ini_int("Debug", "ClockShift", 0, ini_path);
+    opt.perf_log = ini_int("Debug", "PerfLog", 0, ini_path) != 0;
+    opt.crt = ini_int("CRT", "Enabled", 0, ini_path) != 0;
+    opt.crt_strength = ini_int("CRT", "Strength", 100, ini_path);
+    opt.crt_curve = ini_int("CRT", "Curvature", 40, ini_path);
     if (opt.crt_curve == 1) opt.crt_curve = 100;        /* the old on / off switch: 1 = full bulge */
     if (opt.crt_curve < 0) opt.crt_curve = 0;
     if (opt.crt_curve > 200) opt.crt_curve = 200;
-    opt.crt_vig = GetPrivateProfileIntA("CRT", "Vignette", 100, ini_path);
+    opt.crt_vig = ini_int("CRT", "Vignette", 150, ini_path);
     if (opt.crt_vig < 0) opt.crt_vig = 0;
     if (opt.crt_vig > 200) opt.crt_vig = 200;
     if (opt.crt_strength < 0) opt.crt_strength = 0;
     if (opt.crt_strength > 200) opt.crt_strength = 200;
-    opt.show_input = GetPrivateProfileIntA("Debug", "ShowInput", 0, ini_path) != 0;
-    kick_shots = GetPrivateProfileIntA("Debug", "KickShots", 0, ini_path);
-    auto_shots = GetPrivateProfileIntA("Debug", "AutoShots", 0, ini_path);
-    opt.crossfade = GetPrivateProfileIntA("Experimental", "Crossfade", 0, ini_path) != 0;
-    opt.crossfade_ms = GetPrivateProfileIntA("Experimental", "CrossfadeTime", 500, ini_path);
+    opt.show_input = ini_int("Debug", "ShowInput", 0, ini_path) != 0;
+    kick_shots = ini_int("Debug", "KickShots", 0, ini_path);
+    auto_shots = ini_int("Debug", "AutoShots", 0, ini_path);
+    opt.crossfade = ini_int("Experimental", "Crossfade", 0, ini_path) != 0;
+    opt.crossfade_ms = ini_int("Experimental", "CrossfadeTime", 500, ini_path);
     if (opt.crossfade_ms < 100) opt.crossfade_ms = 100;
     if (opt.crossfade_ms > 3000) opt.crossfade_ms = 3000;
-    opt.keep_hud = GetPrivateProfileIntA("Experimental", "ContinuousScoreboard", 0, ini_path) != 0;
-    opt.sharp_radar = GetPrivateProfileIntA("Assets", "SharpRadar", 1, ini_path) != 0;
-    opt.sharp_cursor = GetPrivateProfileIntA("Assets", "SharpCursor", 1, ini_path) != 0;
-    opt.sharp_icons = GetPrivateProfileIntA("Assets", "SharpIcons", 1, ini_path) != 0;
-    opt.sb_log = GetPrivateProfileIntA("Debug", "ScoreLog", 0, ini_path) != 0;
-    opt.rd_log = GetPrivateProfileIntA("Debug", "RadarLog", 0, ini_path) != 0;
-    opt.sharp_badges = GetPrivateProfileIntA("Assets", "SharpBadges", 1, ini_path) != 0;
-    /* [Assets] HighRes (NikoLiberty4 2026-12-20: one switch for every current and future high-resolution asset, the custom
+    opt.keep_hud = ini_int("Experimental", "ContinuousScoreboard", 0, ini_path) != 0;
+    opt.sharp_radar = ini_int("Assets", "SharpRadar", 1, ini_path) != 0;
+    opt.sharp_cursor = ini_int("Assets", "SharpCursor", 1, ini_path) != 0;
+    opt.sharp_icons = ini_int("Assets", "SharpIcons", 1, ini_path) != 0;
+    opt.sb_log = ini_int("Debug", "ScoreLog", 0, ini_path) != 0;
+    opt.rd_log = ini_int("Debug", "RadarLog", 0, ini_path) != 0;
+    opt.sharp_badges = ini_int("Assets", "SharpBadges", 1, ini_path) != 0;
+    /* [Assets] HighResolutionMenuAssets (NikoLiberty4 2026-12-20: one switch for every current and future high-resolution asset, the custom
      * font included; on for new installs since NikoLiberty4 2026-12-24, as when an older ini lacks the key). The saved values stay the
      * user's own (ini_save writes hr_font / hr_hd) */
-    hr_ini = GetPrivateProfileIntA("Assets", "HighRes", 1, ini_path) != 0;
+    hr_ini = ini_int("Assets", "HighResolutionMenuAssets", 1, ini_path) != 0;
     hr_lang_used = hr_lang();
     opt.highres = hr_ini && as_on && hr_lang_used;      /* without the assets folder: as switched off, the ini keeps the user's choice (2026-12-26) */
     style_apply();                                      /* after highres: Modern needs it */
     hr_font = opt.sharp_font;
     hr_hd = opt.hd_tex;
     if (!opt.highres) opt.sharp_font = opt.sharp_radar = opt.sharp_cursor = opt.sharp_badges = opt.sharp_icons = opt.hd_tex = 0;
-    opt.mouse = GetPrivateProfileIntA("Experimental", "MouseInMenus", 0, ini_path) != 0;   /* experimental, off by default (2026-12-19) */
-    opt.xinput = GetPrivateProfileIntA("Controller", "XInput", 1, ini_path) != 0;
-    opt.pad_layouts = GetPrivateProfileIntA("Controller", "PadLayouts", 1, ini_path) != 0;
-    opt.menu_back = GetPrivateProfileIntA("Controller", "XboxMenuBack", 1, ini_path) != 0;   /* old key */
-    GetPrivateProfileStringA("Controller", "XboxMenuButtons", "", v, sizeof v, ini_path);
+    opt.mouse = ini_int("Experimental", "MouseInMenus", 0, ini_path) != 0;   /* experimental, off by default (2026-12-19) */
+    opt.xinput = ini_int("Controller", "XInput", 1, ini_path) != 0;
+    opt.pad_layouts = ini_int("Controller", "PadLayouts", 1, ini_path) != 0;
+    opt.menu_back = ini_int("Controller", "XboxMenuBack", 1, ini_path) != 0;   /* old key */
+    ini_str("Controller", "XboxMenuButtons", "", v, sizeof v, ini_path);
     if (v[0] == 'W' || v[0] == 'w' || v[0] == 'X' || v[0] == 'x') opt.menu_back = 1;
     else if (v[0] == 'J' || v[0] == 'j') opt.menu_back = 2;
     else if (v[0] == 'P' || v[0] == 'p') opt.menu_back = 0;
-    opt.pad_raw = GetPrivateProfileIntA("Debug", "PadRaw", 0, ini_path) != 0;
-    {   /* ButtonIcons (XboxIcons 0 / 1 / 2 of the first test build = PS2 / Auto / Xbox) */
+    opt.pad_raw = ini_int("Debug", "PadRaw", 0, ini_path) != 0;
+    {   /* ButtonIcons (XboxIcons 0 / 1 / 2 of the first test build = PS2 / Auto / Xbox; PS2 is called PS3 since 2026-12-29, NikoLiberty4) */
         char v[32];
-        int old = GetPrivateProfileIntA("Controller", "XboxIcons", 1, ini_path);
-        GetPrivateProfileStringA("Controller", "ButtonIcons", old == 0 ? "PS2" : old == 2 ? "Xbox" : "Auto", v, sizeof v, ini_path);
-        opt.button_icons = !_stricmp(v, "PS2") ? IC_PS2 : !_stricmp(v, "Xbox") ? IC_XBOX :
+        int old = ini_int("Controller", "XboxIcons", 1, ini_path);
+        ini_str("Controller", "ButtonIcons", old == 0 ? "PS3" : old == 2 ? "Xbox" : "Auto", v, sizeof v, ini_path);
+        opt.button_icons = !_stricmp(v, "PS3") || !_stricmp(v, "PS2") ? IC_PS3 : !_stricmp(v, "Xbox") ? IC_XBOX :
                            !_stricmp(v, "PlayStation") || !_stricmp(v, "PS5") ? IC_PS :
                            !_stricmp(v, "PS4") ? IC_PS4 :
                            !_stricmp(v, "Switch") || !_stricmp(v, "Nintendo") ? IC_SWITCH :
                            !_stricmp(v, "Keyboard") ? IC_KEY : IC_AUTO;
     }
-    opt.brightness = GetPrivateProfileIntA(S_GFX, "Brightness", -1, ini_path);
-    opt.contrast = GetPrivateProfileIntA(S_GFX, "Contrast", 10, ini_path);
-    opt.saturation = GetPrivateProfileIntA(S_GFX, "Saturation", 10, ini_path);
+    opt.brightness = ini_int(S_GFX, "Brightness", -1, ini_path);
+    opt.contrast = ini_int(S_GFX, "Contrast", 10, ini_path);
+    opt.saturation = ini_int(S_GFX, "Saturation", 10, ini_path);
     if (opt.contrast < 0) opt.contrast = 0;
     if (opt.contrast > 20) opt.contrast = 20;
     if (opt.saturation < 0) opt.saturation = 0;
     if (opt.saturation > 20) opt.saturation = 20;
-    opt.hue = GetPrivateProfileIntA(S_GFX, "Hue", 0, ini_path);
+    opt.hue = ini_int(S_GFX, "Hue", 0, ini_path);
     if (opt.hue < -10) opt.hue = -10;
     if (opt.hue > 10) opt.hue = 10;
     {
         char v[24];
-        GetPrivateProfileStringA(S_GFX, "ColourBlindnessMode", "Off", v, sizeof v, ini_path);
+        ini_str(S_GFX, "ColourBlindnessMode", "Off", v, sizeof v, ini_path);
         opt.vision = v[0] == 'D' || v[0] == 'd' ? 1 : v[0] == 'T' || v[0] == 't' ? 2 : v[0] == 'A' || v[0] == 'a' ? 3 : 0;
     }
     if (opt.brightness < -1) opt.brightness = -1;
     if (opt.brightness > 20) opt.brightness = 20;
-    opt.render_scale = GetPrivateProfileIntA(S_GFX, "RenderScale", 100, ini_path);
-    opt.frame_limit = GetPrivateProfileIntA(S_GFX, "FrameLimit", 0, ini_path);
+    opt.render_scale = ini_int(S_GFX, "RenderScale", 100, ini_path);
+    opt.frame_limit = ini_int(S_GFX, "FrameLimit", 0, ini_path);
     if (opt.frame_limit < 0) opt.frame_limit = 0;
     if (opt.frame_limit > 1000) opt.frame_limit = 1000;
     if (opt.render_scale < 25) opt.render_scale = 25;   /* down to 25 (NikoLiberty4 2026-12-20) */
     if (opt.render_scale > 400) opt.render_scale = 400;   /* up to 400 (NikoLiberty4 2026-12-20: supersampling as anti-aliasing) */
-    opt.model_zoom = GetPrivateProfileIntA(S_MENUS, "EditModelZoom", 100, ini_path);
+    opt.model_zoom = ini_int(S_MENUS, "EditModelZoom", 100, ini_path);
     if (opt.model_zoom < 50) opt.model_zoom = 50;
     if (opt.model_zoom > 150) opt.model_zoom = 150;
-    GetPrivateProfileStringA(S_MENUS, "EditModelHorOffset", "0", v, sizeof v, ini_path);
+    ini_str(S_MENUS, "EditModelHorOffset", "0", v, sizeof v, ini_path);
     opt.model_x = (float)atof(v);
     if (opt.model_x < -25.0f) opt.model_x = -25.0f;
     if (opt.model_x > 25.0f) opt.model_x = 25.0f;
-    GetPrivateProfileStringA(S_MENUS, "EditModelVerOffset", "0", v, sizeof v, ini_path);
+    ini_str(S_MENUS, "EditModelVerOffset", "0", v, sizeof v, ini_path);
     opt.model_y = (float)atof(v);
     if (opt.model_y < -25.0f) opt.model_y = -25.0f;
     if (opt.model_y > 25.0f) opt.model_y = 25.0f;
-    opt.skip_logos = GetPrivateProfileIntA("Startup", "SkipIntroLogos", 0, ini_path) != 0;
-    opt.skip_video = GetPrivateProfileIntA("Startup", "SkipIntroVideo", 0, ini_path) != 0;
-    opt.skip_demo = GetPrivateProfileIntA("Startup", "SkipDemoGameplay", 0, ini_path) != 0;
+    opt.skip_logos = ini_int("Startup", "SkipIntroLogos", 0, ini_path) != 0;
+    opt.skip_video = ini_int("Startup", "SkipIntroVideo", 0, ini_path) != 0;
+    opt.skip_demo = ini_int("Startup", "SkipDemoGameplay", 0, ini_path) != 0;
     {
         int i;
         for (i = 0; i < 13; i++) {
-            int v = GetPrivateProfileIntA("CameraZoom", cam_key[i], cam_def[i], ini_path);
+            int v = ini_int("CameraZoom", cam_key[i], cam_def[i], ini_path);
             opt.cam[i] = cam_level(v);
         }
     }
     {
         int i;
         for (i = 0; i < 13; i++) {
-            int v = GetPrivateProfileIntA("CameraHeight", cam_key[i], cam_h_def[i], ini_path);
+            int v = ini_int("CameraHeight", cam_key[i], cam_h_def[i], ini_path);
             opt.cam_h[i] = cam_level(v);
         }
     }
     cam_heights_apply();
-    opt.unlock_shop = GetPrivateProfileIntA("Debug", "UnlockShop", 0, ini_path) != 0;
-    opt.freeze = GetPrivateProfileIntA("Debug", "FreezeFrame", 0, ini_path) != 0;
-    opt.kickoff_zoom = GetPrivateProfileIntA("Camera", "KickoffZoom", 0, ini_path) != 0;
-    opt.goal_zoom = GetPrivateProfileIntA("Camera", "GoalZoom", 0, ini_path) != 0;
-    opt.near_side = GetPrivateProfileIntA("Camera", "NearSide", 15, ini_path);
-    opt.penalty_cam = GetPrivateProfileIntA("Camera", "PenaltyCamera", 1, ini_path) != 0;
-    opt.gk_still = GetPrivateProfileIntA("Camera", "GoalKickTilt", 0, ini_path) == 0;
-    opt.log = GetPrivateProfileIntA("Debug", "Log", 0, ini_path);
+    opt.unlock_shop = ini_int("Debug", "UnlockShop", 0, ini_path) != 0;
+    opt.freeze = ini_int("Debug", "FreezeFrame", 0, ini_path) != 0;
+    opt.kickoff_zoom = ini_int("Camera", "KickoffZoom", 0, ini_path) != 0;
+    opt.goal_zoom = ini_int("Camera", "GoalZoom", 0, ini_path) != 0;
+    opt.near_side = ini_int("Camera", "NearSide", 15, ini_path);
+    opt.penalty_cam = ini_int("Camera", "PenaltyCamera", 1, ini_path) != 0;
+    opt.gk_still = ini_int("Camera", "GoalKickTilt", 0, ini_path) == 0;
+    opt.log = ini_int("Debug", "Log", 0, ini_path);
     {   /* [Debug] Language = EN, FR, DE, IT, ES or PL: our texts in that language (translations.h), the game's stay */
         static const char *const n[LG_N] = {"EN", "FR", "DE", "IT", "ES", "PL"};
         char l[8];
         int i;
-        GetPrivateProfileStringA("Debug", "Language", "", l, sizeof l, ini_path);
+        ini_str("Debug", "Language", "", l, sizeof l, ini_path);
         for (lg_force = -1, i = 0; i < LG_N; i++) if (!_stricmp(l, n[i])) lg_force = i;
     }
-    cam_row_test = GetPrivateProfileIntA("Debug", "CamRowTest", 0, ini_path);
-    show_all_hud = GetPrivateProfileIntA("Debug", "ShowAllHud", 0, ini_path);
-    text_log_on = GetPrivateProfileIntA("Debug", "TextLog", 0, ini_path);
-    menu_map = GetPrivateProfileIntA("Debug", "MenuMap", 0, ini_path);
+    cam_row_test = ini_int("Debug", "CamRowTest", 0, ini_path);
+    show_all_hud = ini_int("Debug", "ShowAllHud", 0, ini_path);
+    text_log_on = ini_int("Debug", "TextLog", 0, ini_path);
+    menu_map = ini_int("Debug", "MenuMap", 0, ini_path);
     {   /* [Debug] FindHex = bytes in hex (e.g. 80073804000a): log every address in the game's data area holding them */
         static char last_fh[128];
         char fh[128];
-        GetPrivateProfileStringA("Debug", "FindHex", "", fh, sizeof fh, ini_path);
+        ini_str("Debug", "FindHex", "", fh, sizeof fh, ini_path);
         if (fh[0] && strcmp(fh, last_fh)) {
             BYTE pat[60];
             int n = 0, hits = 0;
@@ -1474,7 +1562,7 @@ static void ini_load(void)
     }
     {   /* [Debug] TextIds = hex,hex,...: log the game's string for each text id (94E380 / 94E3C0, as B0B4C0) */
         char ids[256], *q = ids;
-        GetPrivateProfileStringA("Debug", "TextIds", "", ids, sizeof ids, ini_path);
+        ini_str("Debug", "TextIds", "", ids, sizeof ids, ini_path);
         while (*q) {
             DWORD id = strtoul(q, &q, 16), def, rec;
             const char *str = NULL;
@@ -1486,23 +1574,23 @@ static void ini_load(void)
             while (*q == ',' || *q == ' ') q++;
         }
     }
-    mt_min = GetPrivateProfileIntA("Match", "Time", 10, ini_path);
+    mt_min = ini_int("Match", "Time", 10, ini_path);
     if (mt_min < 5 || mt_min > 30) mt_min = 10;
-    if (GetPrivateProfileIntA("Match", "Speed", -1, ini_path) != -1) WritePrivateProfileStringA("Match", "Speed", NULL, ini_path);     /* 0.90x / 0.95x taken out 2026-12-25 */
-    GetPrivateProfileStringA("Debug", "Watch", "0", v, sizeof v, ini_path);
+    if (ini_int("Match", "Speed", -1, ini_path) != -1) ini_write("Match", "Speed", NULL, ini_path);     /* 0.90x / 0.95x taken out 2026-12-25 */
+    ini_str("Debug", "Watch", "0", v, sizeof v, ini_path);
     ini_watch = strtoul(v, NULL, 16);
     {   /* [Debug] WatchSettings = hex offset: read / write watch on the match settings object [1131FE0] + offset
          * (match time byte +2CC, 2026-12-22) */
         DWORD off, so = *(DWORD *)0x01131FE0;
-        GetPrivateProfileStringA("Debug", "WatchRead", "", v, sizeof v, ini_path);    /* [Debug] WatchRead = hex: reads too */
+        ini_str("Debug", "WatchRead", "", v, sizeof v, ini_path);    /* [Debug] WatchRead = hex: reads too */
         if (v[0] && strtoul(v, NULL, 16)) { ini_watch = strtoul(v, NULL, 16); watch_rw = 1; }
-        GetPrivateProfileStringA("Debug", "WatchSettings", "", v, sizeof v, ini_path);
+        ini_str("Debug", "WatchSettings", "", v, sizeof v, ini_path);
         if (v[0] && so) { off = strtoul(v, NULL, 16); ini_watch = so + off; watch_rw = 1; lg("WATCH settings %08lX + %lX\n", so, off); }
     }
     {   /* [Debug] Dump = n: when n changes, log the pause submenu object [BEE2C8] (0xC4 bytes) and 0x140
          * bytes of every readable pointer in it (Camera Type row work, 2026-12-11) */
         static int last_dump = -1;
-        int dn = GetPrivateProfileIntA("Debug", "Dump", 0, ini_path);
+        int dn = ini_int("Debug", "Dump", 0, ini_path);
         if (last_dump >= 0 && dn != last_dump) {
             DWORD *o = *(DWORD **)0x00BEE2C8;
             int i, k;
@@ -1510,9 +1598,9 @@ static void ini_load(void)
             {   /* plus a raw view: [Debug] PeekAddr (hex) / PeekLen (hex bytes) */
                 char pa[32];
                 DWORD a, len;
-                GetPrivateProfileStringA("Debug", "PeekAddr", "0", pa, sizeof pa, ini_path);
+                ini_str("Debug", "PeekAddr", "0", pa, sizeof pa, ini_path);
                 a = strtoul(pa, NULL, 16);
-                GetPrivateProfileStringA("Debug", "PeekLen", "100", pa, sizeof pa, ini_path);
+                ini_str("Debug", "PeekLen", "100", pa, sizeof pa, ini_path);
                 len = strtoul(pa, NULL, 16);
                 if (a && len <= 0x4000 && !IsBadReadPtr((void *)a, len))
                     for (k = 0; k < (int)len; k += 0x20) {
@@ -1540,14 +1628,14 @@ static void ini_load(void)
     {   /* [Debug] WheelSnap = 1: snapshot 0 now, then one ~0.5 s after each mouse wheel step (snap1, snap2, ...)
          * (main menu cursor search, 2026-12-13) */
         static int last_ws = -1;
-        int ws = GetPrivateProfileIntA("Debug", "WheelSnap", 0, ini_path);
+        int ws = ini_int("Debug", "WheelSnap", 0, ini_path);
         if (ws != last_ws) { wheel_snap = ws ? 0 : -1; wheel_snap_at = ws ? frame_no + 1 : 0; }
         last_ws = ws;
     }
     {   /* [Debug] Snapshot = n: when n changes, the game's .data/.bss is saved to snap<n>.bin in the game
          * folder (memory search for the PES Shop work, 2026-12-11) */
         static int last_snap = -1;
-        int sn = GetPrivateProfileIntA("Debug", "Snapshot", 0, ini_path);
+        int sn = ini_int("Debug", "Snapshot", 0, ini_path);
         if (last_snap >= 0 && sn != last_snap) {
             char path[MAX_PATH], *e;
             FILE *f;
@@ -1567,7 +1655,7 @@ static void ini_load(void)
          * before and 48 after (team name search, 2026-12-12) */
         static char last_find[64] = "\x01";
         char fs[64];
-        GetPrivateProfileStringA("Debug", "Find", "", fs, sizeof fs, ini_path);
+        ini_str("Debug", "Find", "", fs, sizeof fs, ini_path);
         if (strcmp(fs, last_find) && last_find[0] != 1 && fs[0]) {
             BYTE pat[2][128];
             int pl[2], k, hits = 0;
@@ -1615,19 +1703,19 @@ static void ini_put(const char *sec, const char *key, int val)
 {
     char v[16];
     sprintf(v, "%d", val);
-    WritePrivateProfileStringA(sec, key, v, ini_path);
+    ini_write(sec, key, v, ini_path);
 }
 static void ini_save(void)
 {
-    ini_put("Assets", "HighRes", hr_ini);
+    ini_put("Assets", "HighResolutionMenuAssets", hr_ini);
     char v[16];
     ini_put("Widescreen", "Enabled", opt.enabled);
     ini_put("Widescreen", "StadiumVisibility", opt.stadium);
     if (opt.aspect > 0) sprintf(v, "%.4f", opt.aspect); else strcpy(v, "auto");
-    WritePrivateProfileStringA("Widescreen", "Aspect", v, ini_path);
+    ini_write("Widescreen", "Aspect", v, ini_path);
     ini_put(S_MENUS, "StretchBackgrounds", opt.backgrounds);
     ini_put(S_HUD, "ScoreboardInCorner", opt.scoreboard);
-    WritePrivateProfileStringA(S_HUD, "PresentationStyle", style_name(), ini_path);
+    ini_write(S_HUD, "PresentationStyle", style_name(), ini_path);
     ini_put(S_MENUS, "PauseMenuInCorner", opt.pause_menu);
     ini_put(S_MENUS, "MenuTitleInCorner", opt.menu_title);
     ini_put(S_HUD, "UIScale", opt.hud_scale);
@@ -1636,37 +1724,37 @@ static void ini_save(void)
     ini_put(S_GFX, "FrameLimit", opt.frame_limit);
     ini_put(S_FPS, "ShowFPS", opt.show_fps);
     ini_put("Font", "Enabled", hr_font);
-    WritePrivateProfileStringA("Font", "Name", opt.font_name, ini_path);
+    ini_write("Font", "Name", opt.font_name, ini_path);
     ini_put("Font", "Size", opt.font_size);
     ini_put("Font", "Weight", opt.font_wt_ini);
     ini_put("Font", "Bold", opt.font_bold);
     ini_put("Font", "Width", opt.font_width);
     ini_put("Font", "Height", opt.font_height);
     if (opt.font_spacing) ini_put("Font", "Spacing", opt.font_track);
-    else WritePrivateProfileStringA("Font", "Spacing", "Game", ini_path);
+    else ini_write("Font", "Spacing", "Game", ini_path);
     ini_put("Font", "Fit", opt.font_fit);
-    WritePrivateProfileStringA("Font", "Resolution", opt.font_res_auto ? "Auto" : opt.font_res == 2 ? "Low" : "High", ini_path);
+    ini_write("Font", "Resolution", opt.font_res_auto ? "Auto" : opt.font_res == 2 ? "Low" : "High", ini_path);
     ini_put("Textures", "Enabled", hr_hd);
     ini_put("Textures", "Dump", opt.hd_dump);
     {   /* drop the old [UI] keys */
         static const char *old[] = {"SharpFont", "FontName", "FontSize", "FontFit", "FontSpacing", "FontWeight"};
         int i;
-        for (i = 0; i < 6; i++) WritePrivateProfileStringA("UI", old[i], NULL, ini_path);
+        for (i = 0; i < 6; i++) ini_write("UI", old[i], NULL, ini_path);
     }
     ini_put("Experimental", "MouseInMenus", opt.mouse);
     ini_put("Controller", "XInput", opt.xinput);
     ini_put("Controller", "PadLayouts", opt.pad_layouts);
-    WritePrivateProfileStringA("Controller", "XboxMenuBack", NULL, ini_path);
-    WritePrivateProfileStringA("Controller", "XboxMenuButtons", opt.menu_back == 2 ? "Japanese" : opt.menu_back ? "Western" : "PS2", ini_path);
-    WritePrivateProfileStringA("Controller", "ButtonIcons", opt.button_icons == IC_PS2 ? "PS2" : opt.button_icons == IC_XBOX ? "Xbox" :
+    ini_write("Controller", "XboxMenuBack", NULL, ini_path);
+    ini_write("Controller", "XboxMenuButtons", opt.menu_back == 2 ? "Japanese" : opt.menu_back ? "Western" : "PS2", ini_path);
+    ini_write("Controller", "ButtonIcons", opt.button_icons == IC_PS3 ? "PS3" : opt.button_icons == IC_XBOX ? "Xbox" :
                                opt.button_icons == IC_PS ? "PlayStation" : opt.button_icons == IC_PS4 ? "PS4" : opt.button_icons == IC_SWITCH ? "Switch" :
                                opt.button_icons == IC_KEY ? "Keyboard" : "Auto", ini_path);
-    WritePrivateProfileStringA("Controller", "XboxIcons", NULL, ini_path);
+    ini_write("Controller", "XboxIcons", NULL, ini_path);
     ini_put(S_MENUS, "EditModelZoom", opt.model_zoom);
     sprintf(v, "%g", opt.model_x);
-    WritePrivateProfileStringA(S_MENUS, "EditModelHorOffset", v, ini_path);
+    ini_write(S_MENUS, "EditModelHorOffset", v, ini_path);
     sprintf(v, "%g", opt.model_y);
-    WritePrivateProfileStringA(S_MENUS, "EditModelVerOffset", v, ini_path);
+    ini_write(S_MENUS, "EditModelVerOffset", v, ini_path);
     ini_put(S_HUD, "ClockHalf", !opt.no_period_ini);
     ini_put("Experimental", "Crossfade", opt.crossfade);
     ini_put("Experimental", "CrossfadeTime", opt.crossfade_ms);
@@ -1674,7 +1762,7 @@ static void ini_save(void)
     ini_put(S_GFX, "Contrast", opt.contrast);
     ini_put(S_GFX, "Saturation", opt.saturation);
     ini_put(S_GFX, "Hue", opt.hue);
-    WritePrivateProfileStringA(S_GFX, "ColourBlindnessMode", vis_names[opt.vision], ini_path);
+    ini_write(S_GFX, "ColourBlindnessMode", vis_names[opt.vision], ini_path);
     ini_put("CRT", "Enabled", opt.crt);
     ini_put("CRT", "Strength", opt.crt_strength);
     ini_put("CRT", "Curvature", opt.crt_curve);
@@ -1780,7 +1868,7 @@ static void write_bmp(const BYTE *bits, int pitch, UINT W, UINT H)
 {
     char path[MAX_PATH], *p;
     FILE *f;
-    int full = GetPrivateProfileIntA("Debug", "ShotFull", 0, ini_path), st = full ? 1 : 2;  /* 1 = full size */
+    int full = ini_int("Debug", "ShotFull", 0, ini_path), st = full ? 1 : 2;  /* 1 = full size */
     UINT x, y, w = W / st, h = H / st, row = (w * 3 + 3) & ~3u, size = row * h;
     BYTE hdr[54] = {'B', 'M'}, *line;
     GetModuleFileNameA(NULL, path, MAX_PATH);
@@ -2509,10 +2597,23 @@ static void lp_tick(void)
 static void WINAPI fl_sleep(DWORD ms) { Sleep(ms > 1 ? ms - 1 : 0); }
 static void (WINAPI *const fl_sleep_p)(DWORD) = fl_sleep;
 /* [Debug] PerfLog = 1 (2026-12-26): where a frame's time goes, one PERF line every 300 frames and a PERFSLOW line per frame over
- * 22 ms (up to 8 in between). game = from the end of one Present to the limiter (logic, drawing, waiting for the graphics
+ * 22 ms (or with more than 4 ms of letters; up to 24 in between). game = from the end of one Present to the limiter (logic, drawing, waiting for the graphics
  * driver), wait = in the limiter 408D20 (called through pf_limit), ours = our own work before Present, show = Present itself.
  * cpu = how much of the game's time its thread was running */
 static LONGLONG pf_end, pf_lim, pf_out, pf_pre;
+/* what the letters cost in this frame: 0 letters, 1 button icons, 2 new sheets, 3 sheets sent to the graphics card (PERFSLOW) */
+static double pf_ms[4];
+static int pf_ct[4];
+static LONGLONG pf_t(void) { LARGE_INTEGER t; if (!opt.perf_log) return 0; QueryPerformanceCounter(&t); return t.QuadPart; }
+static void pf_add(int k, LONGLONG a)
+{
+    static LONGLONG fq;
+    LARGE_INTEGER t;
+    if (!opt.perf_log || !a) return;
+    if (!fq) { QueryPerformanceFrequency(&t); fq = t.QuadPart; }
+    QueryPerformanceCounter(&t);
+    pf_ms[k] += (t.QuadPart - a) * 1000.0 / fq; pf_ct[k]++;
+}
 static LONGLONG fz_qpc_off;
 /* The frame limiter anew (NikoLiberty4 2026-12-26: "disable the 60 fps limit built in, then apply a new limiter"). The game's (408D20)
  * lets a late frame wait for the next 1/60 s mark and orders a second logic step for it. Two steps take about 20 ms here (one:
@@ -2521,6 +2622,31 @@ static LONGLONG fz_qpc_off;
  * the next ones, short of 1/60 s, make up for it; extra steps only from LM_DEBT marks behind, so the speed stays right.
  * The due time stays in the game's F860D0 (Freeze moves it), the steps in F860BC. [Debug] GameLimiter = 1: the game's own */
 #define LM_DEBT 3
+/* Waits until the clock shows due. It sleeps nearly to the end and only then keeps asking for the time: that asking is work for the
+ * processor. Until 2026-12-29 the last 2 to 3 ms of every frame went that way, 15 % of a core, which a handheld pays for in heat and
+ * battery (NikoLiberty4). How long before the end to wake up follows how late the sleeps really were: a fraction of a millisecond with
+ * Wine, 1 to 2 with Windows' own tick */
+static void lm_wait(LONGLONG due, LONGLONG fq)
+{
+    static LONG (WINAPI *nap)(BOOLEAN, LARGE_INTEGER *);
+    static double early = 0.001;        /* seconds */
+    LARGE_INTEGER t, n;
+    double left, late;
+    if (!nap) nap = (void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtDelayExecution");
+    for (;;) {
+        QueryPerformanceCounter(&t); t.QuadPart -= fz_qpc_off;
+        left = (double)(due - t.QuadPart) / fq;
+        if (left <= 0) return;
+        if (!nap || left < early + 0.0002) { Sleep(0); continue; }
+        n.QuadPart = -(LONGLONG)((left - early) * 1e7);     /* 100 ns each, minus = from now */
+        nap(FALSE, &n);
+        QueryPerformanceCounter(&n); n.QuadPart -= fz_qpc_off;
+        late = (double)(n.QuadPart - t.QuadPart) / fq - (left - early);
+        if (late > 0.0025) continue;    /* the system was busy, or the window is in the background: waking up earlier would not have helped */
+        early = max(early * 0.98, late * 1.2 + 0.0001);
+        early = max(0.0002, early);
+    }
+}
 static int lm_run(void)                 /* 0: not our case, the game's limiter */
 {
     static LONGLONG fq;
@@ -2534,6 +2660,14 @@ static int lm_run(void)                 /* 0: not our case, the game's limiter *
     steps = want;
     QueryPerformanceCounter(&t); t.QuadPart -= fz_qpc_off;
     *due += per * want;
+    {   /* development: the moment of the pictures against the screen's, to see whether a stutter comes from there */
+        static int shift;
+        if (shift != opt.clock_shift) {
+            *due += (LONGLONG)(opt.clock_shift - shift) * fq / 10000;
+            lg("CLOCKSHIFT %.1f -> %.1f ms\n", shift / 10.0, opt.clock_shift / 10.0);
+            shift = opt.clock_shift;
+        }
+    }
     late = t.QuadPart - *due;
     if (late < -per * 4 || late > per * 30) { *due = t.QuadPart; late = 0; }        /* first frame, loading */
     if (late > per * LM_DEBT) {
@@ -2542,11 +2676,7 @@ static int lm_run(void)                 /* 0: not our case, the game's limiter *
         if (more > 0) { steps += more; *due += per * more; }
         if (t.QuadPart - *due > per * LM_DEBT) *due = t.QuadPart - per * LM_DEBT;     /* too slow for full speed: no endless debt */
     }
-    while (t.QuadPart < *due) {
-        DWORD ms = (DWORD)((*due - t.QuadPart) * 1000 / fq);
-        Sleep(ms > 2 ? ms - 2 : 0);
-        QueryPerformanceCounter(&t); t.QuadPart -= fz_qpc_off;
-    }
+    lm_wait(*due, fq);
     *(int *)0x00F860BC = steps;
     *(int *)0x00F860B8 += steps;
     *(int *)0x00F860C0 = 0;
@@ -2566,7 +2696,7 @@ static void pf_after(void)
     static float v[5][300], q[300];
     static int n, steps, slow, over[3], two;
     static unsigned lp0;
-    static char buf[8][160];
+    static char buf[24][320];
     LARGE_INTEGER t;
     FILETIME a, b, k, u;
     int i, j;
@@ -2584,8 +2714,10 @@ static void pf_after(void)
     if (v[0][n] > 22) over[0]++;
     if (v[0][n] > 30) over[1]++;
     if (v[0][n] > 45) over[2]++;
-    if (v[0][n] > 22 && slow < 8)
-        snprintf(buf[slow++], sizeof buf[0], "PERFSLOW f%u %.1f ms: game %.1f wait %.1f ours %.1f show %.1f, %d steps\n", frame_no, v[0][n], v[1][n], v[2][n], v[3][n], v[4][n], i);
+    if ((v[0][n] > 22 || pf_ms[0] + pf_ms[1] + pf_ms[2] + pf_ms[3] > 4) && slow < 24)
+        snprintf(buf[slow++], sizeof buf[0], "PERFSLOW f%u %.1f ms: game %.1f wait %.1f ours %.1f show %.1f, %d steps; letters %d %.1f, icons %d %.1f, new sheets %d %.1f, sent %d %.1f\n", frame_no, v[0][n], v[1][n], v[2][n], v[3][n], v[4][n], i,
+                 pf_ct[0], pf_ms[0], pf_ct[1], pf_ms[1], pf_ct[2], pf_ms[2], pf_ct[3], pf_ms[3]);
+    memset(pf_ms, 0, sizeof pf_ms); memset(pf_ct, 0, sizeof pf_ct);
     if (++n < 300) return;
     {
         float sum = 0, av[5], p[5];
@@ -2698,7 +2830,7 @@ static int fz_vk(const char *key, const char *def)
 {
     char b[32];
     int n;
-    GetPrivateProfileStringA("Debug", key, def, b, sizeof b, ini_path);
+    ini_str("Debug", key, def, b, sizeof b, ini_path);
     if ((b[0] == 'F' || b[0] == 'f') && (n = atoi(b + 1)) >= 1 && n <= 24) return VK_F1 + n - 1;
     if (!_stricmp(b, "Pause")) return VK_PAUSE;
     if (!_stricmp(b, "ScrollLock")) return VK_SCROLL;
@@ -2716,7 +2848,7 @@ static int fz_front(void)
 }
 static int fz_pressed(int vk, int *was)
 {
-    int down = vk && fz_front() && (GetAsyncKeyState(vk) & 0x8000);
+    int down = vk && (GetAsyncKeyState(vk) & 0x8000) && fz_front();
     int r = down && !*was;
     *was = down;
     return r;
@@ -2750,9 +2882,9 @@ static void fz_check(IDirect3DDevice8 *d)
         lg("FREEZE on (frame %u)\n", frame_no);
     }
     fz_sound(1);                                            /* a step keeps it stopped */
-    shot = GetPrivateProfileIntA("Debug", "Shot", 0, ini_path);
-    dump = GetPrivateProfileIntA("Debug", "TexDump", 0, ini_path);
-    unf = GetPrivateProfileIntA("Debug", "Unfreeze", 0, ini_path);
+    shot = ini_int("Debug", "Shot", 0, ini_path);
+    dump = ini_int("Debug", "TexDump", 0, ini_path);
+    unf = ini_int("Debug", "Unfreeze", 0, ini_path);
     QueryPerformanceCounter(&t0);
     QueryPerformanceFrequency(&fq);
     m0 = timeGetTime();
@@ -2769,11 +2901,11 @@ static void fz_check(IDirect3DDevice8 *d)
         Sleep(15);
         if (++k % 20) continue;                             /* the ini about 3 times a second */
         {
-            int v = GetPrivateProfileIntA("Debug", "Shot", 0, ini_path);
+            int v = ini_int("Debug", "Shot", 0, ini_path);
             if (v != shot) { shot = v; save_shot(d); lg("FREEZE shot %d\n", v); if (g_logf) fflush(g_logf); }
-            v = GetPrivateProfileIntA("Debug", "TexDump", 0, ini_path);
+            v = ini_int("Debug", "TexDump", 0, ini_path);
             if (v != dump) { tc_force = 1; fz_steps = 2; lg("FREEZE texture dump: 2 frames\n"); break; }
-            v = GetPrivateProfileIntA("Debug", "Unfreeze", 0, ini_path);   /* changed (by a tool): freeze off */
+            v = ini_int("Debug", "Unfreeze", 0, ini_path);   /* changed (by a tool): freeze off */
             if (v != unf) { fz_on = 0; lg("FREEZE off by [Debug] Unfreeze (frame %u)\n", frame_no); break; }
         }
     }
@@ -2922,7 +3054,9 @@ static void h1_split(void *data, BYTE *one)
  * on. 875330 makes the picture (and its depth buffer) again at the start of a frame when the wanted size 11631F8 / FC changes:
  * with a back buffer over 1080 lines it is asked for at 4096x2048. High Resolution Menu Assets Off keeps the game's.
  * Since 2026-12-25 (NikoLiberty4: better letters up to 1080p) also from 900 lines, and 2048x1024 below that: the game took 1024x1024 at
- * 1920x1080, so every letter was drawn 1024 wide and stretched to 1920. Rendering Quality below High keeps the game's */
+ * 1920x1080, so every letter was drawn 1024 wide and stretched to 1920. Rendering Quality below High keeps the game's.
+ * Since 2026-12-29 (NikoLiberty4) always exactly Resolution x Resolution Scale (the back buffer's size, but in Fullscreen): 4096x2048 was four times the
+ * pixels of 1080p and doubled the graphics chip's work on a handheld. The game takes any size, not only powers of two */
 #define GPIC_W (*(int *)0x011631F8)
 #define GPIC_H (*(int *)0x011631FC)
 static int gpic_w, gpic_h;                  /* the size the game asked for, while ours is in place; 0 = the game's is */
@@ -2930,29 +3064,40 @@ static int gpic_tw = 4096, gpic_th = 2048;  /* ours */
 static void gpic_restore(void) { if (gpic_w && GPIC_W == gpic_tw && GPIC_H == gpic_th) { GPIC_W = gpic_w; GPIC_H = gpic_h; } gpic_w = gpic_h = 0; }
 static void gpic_tick(IDirect3DDevice8 *d)
 {
-    static int bad = -1;
-    int want, tw;
+    static int bad = -1, mw, mh;
+    int want, tw, th;
     if (bad < 0) {
         D3DCAPS8 c;
-        bad = FAILED(IDirect3DDevice8_GetDeviceCaps(d, &c)) || c.MaxTextureWidth < 4096 || c.MaxTextureHeight < 2048;
+        bad = FAILED(IDirect3DDevice8_GetDeviceCaps(d, &c)) || c.MaxTextureWidth < 2048 || c.MaxTextureHeight < 2048 ||
+              (c.TextureCaps & D3DPTEXTURECAPS_POW2 && !(c.TextureCaps & D3DPTEXTURECAPS_NONPOW2CONDITIONAL));
+        mw = c.MaxTextureWidth; mh = c.MaxTextureHeight;
         if (bad) lg("PICTURE textures up to %lux%lu only: the game's own size stays\n", c.MaxTextureWidth, c.MaxTextureHeight);
     }
     if (gpic_w && (GPIC_W != gpic_tw || GPIC_H != gpic_th)) {
-        if (gpic_tw == 4096 && ((GPIC_W == 2048 && GPIC_H == 2048) || (GPIC_W == 4096 && GPIC_H == 1024))) {     /* 874FA0: no memory for it, halved */
+        if ((GPIC_W == gpic_tw >> 1 && GPIC_H == gpic_th) || (GPIC_W == gpic_tw && GPIC_H == gpic_th >> 1)) {     /* 874FA0: no memory for it, halved */
             bad = 1; GPIC_W = gpic_w; GPIC_H = gpic_h;
-            lg("PICTURE no memory for 4096x2048\n");
+            lg("PICTURE no memory for %dx%d\n", gpic_tw, gpic_th);
         }
         gpic_w = gpic_h = 0;                /* else the game's new wish (Rendering Quality, Resolution) */
     }
-    tw = bb_h >= 900 ? 4096 : 2048;
+    tw = bb_w; th = bb_h;
+    if (window_mode() == 2) {           /* Fullscreen: the back buffer has to be a mode of the screen, so the loader leaves it alone; only
+                                         * this picture follows Resolution Scale (NikoLiberty4 2026-12-29) */
+        tw = (tw * opt.render_scale / 100) & ~1; th = (th * opt.render_scale / 100) & ~1;
+    }
+    if (tw > mw || th > mh) {           /* larger than the graphics card can: the same shape as large as it can */
+        float f = min((float)mw / tw, (float)mh / th);
+        tw = (int)(tw * f); th = (int)(th * f);
+    }
     want = !bad && opt.enabled && opt.highres && bb_h && (gpic_w ? gpic_h : GPIC_H) >= 1024;
-    if (want && gpic_w && tw != gpic_tw) gpic_restore();    /* another window size */
-    if (want && !gpic_w && GPIC_W == tw && GPIC_H == tw / 2) return;    /* the game's is as large */
+    if (want && gpic_w && (tw != gpic_tw || th != gpic_th)) gpic_restore();    /* another window size */
+    if (want && !gpic_w && GPIC_W == tw && GPIC_H == th) return;    /* the game's is as large */
     if (want == (gpic_w != 0)) return;
-    if (want) { gpic_w = GPIC_W; gpic_h = GPIC_H; GPIC_W = gpic_tw = tw; GPIC_H = gpic_th = tw / 2; lg("PICTURE %dx%d -> %dx%d (back buffer %ux%u)\n", gpic_w, gpic_h, GPIC_W, GPIC_H, bb_w, bb_h); }
+    if (want) { gpic_w = GPIC_W; gpic_h = GPIC_H; GPIC_W = gpic_tw = tw; GPIC_H = gpic_th = th; lg("PICTURE %dx%d -> %dx%d (back buffer %ux%u)\n", gpic_w, gpic_h, GPIC_W, GPIC_H, bb_w, bb_h); }
     else { gpic_restore(); lg("PICTURE back to the game's %dx%d (back buffer %ux%u)\n", GPIC_W, GPIC_H, bb_w, bb_h); }
 }
 static void dt_tick(void);
+static void ah_tick(IDirect3DDevice8 *d);
 static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *b, HWND w, CONST RGNDATA *r)
 {
     HRESULT hr;
@@ -2965,7 +3110,7 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
      * [Debug] FastBoot = 0 turns it off */
     {
         static int fb = -1;
-        if (fb < 0) fb = GetPrivateProfileIntA("Debug", "FastBoot", 1, ini_path) != 0;
+        if (fb < 0) fb = ini_int("Debug", "FastBoot", 1, ini_path) != 0;
         if (fb && opt.enabled && opt.skip_logos && *(DWORD *)0x03BECC60 == 2) fl_rate = 1000;
     }
     fl_timer(opt.enabled);      /* at 60 too since 2026-12-26: Windows' own tick is up to 15.6 ms */
@@ -2976,7 +3121,7 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
     ck_tick();
     cpow_log();
     stam_tick();
-    down = ((GetAsyncKeyState(VK_F12) | GetAsyncKeyState(VK_F11) | GetAsyncKeyState(VK_INSERT)) & 0x8000) != 0;
+    down = opt.log >= 2 && ((GetAsyncKeyState(VK_F12) | GetAsyncKeyState(VK_F11) | GetAsyncKeyState(VK_INSERT)) & 0x8000) != 0;
     if (capture) {
         static unsigned n_caps;
         if (capture > 1 || n_caps++ % 3 == 0) shot_pending = 1;
@@ -2994,10 +3139,10 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
             IDirect3DSurface8_GetDesc(sf, &sd); now[0] = sd.Width; now[1] = sd.Height; IDirect3DSurface8_Release(sf);
             bb_w = sd.Width; bb_h = sd.Height;
         }
-        if (SUCCEEDED(IDirect3DDevice8_GetRenderTarget(d, &sf))) {
+        if (opt.log && SUCCEEDED(IDirect3DDevice8_GetRenderTarget(d, &sf))) {     /* these two only for the report */
             IDirect3DSurface8_GetDesc(sf, &sd); now[2] = sd.Width; now[3] = sd.Height; IDirect3DSurface8_Release(sf);
         }
-        if (SUCCEEDED(IDirect3DDevice8_GetDepthStencilSurface(d, &sf))) {
+        if (opt.log && SUCCEEDED(IDirect3DDevice8_GetDepthStencilSurface(d, &sf))) {
             IDirect3DSurface8_GetDesc(sf, &sd); now[4] = sd.Width; now[5] = sd.Height; IDirect3DSurface8_Release(sf);
         }
         now[6] = *(UINT *)0x00F83FE0; now[7] = *(UINT *)0x00F83FE4;
@@ -3069,6 +3214,7 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
         save_shot(d);
         if (g_logf) fflush(g_logf);
     }
+    ah_tick(d);
     ms_frame();
     tc_frame_check();
     cd_frame();
@@ -3342,21 +3488,21 @@ static void cd_frame(void)
     char b[200];
     if (frame_no % 30 == 0) {
         char v[32];
-        GetPrivateProfileStringA("Debug", "HideVS", "0", v, sizeof v, ini_path);
+        ini_str("Debug", "HideVS", "0", v, sizeof v, ini_path);
         cd_hide = strtoul(v, NULL, 16);
     }
     {   /* [Debug] Burst = N: the next N frames saved as shots (temporary, crowd animation) */
         static unsigned burst_until;
         if (frame_no % 30 == 0 && !burst_until) {
-            int nb = GetPrivateProfileIntA("Debug", "Burst", 0, ini_path);
+            int nb = ini_int("Debug", "Burst", 0, ini_path);
             if (nb == -2) mx_arm = 3;                   /* -2: from the next CPU kick with a power gauge (kick_note) */
             if (nb == -1) mx_arm = 1;                   /* -1: 100 frames from the start of the next transition with the Modern scoreboard */
-            if (nb > 0) { burst_until = frame_no + nb; WritePrivateProfileStringA("Debug", "Burst", "0", ini_path); }
+            if (nb > 0) { burst_until = frame_no + nb; ini_write("Debug", "Burst", "0", ini_path); }
         }
-        if (mx_arm == 2) { mx_arm = 0; burst_until = frame_no + 100; WritePrivateProfileStringA("Debug", "Burst", "0", ini_path); }
+        if (mx_arm == 2) { mx_arm = 0; burst_until = frame_no + 100; ini_write("Debug", "Burst", "0", ini_path); }
         if (burst_until) { if ((int)(burst_until - frame_no) > 0) shot_pending = 1; else burst_until = 0; }
     }
-    if (frame_no % 30 == 0 && !cd_from && GetPrivateProfileIntA("Debug", "CrowdDiag", 0, ini_path)) {
+    if (frame_no % 30 == 0 && !cd_from && ini_int("Debug", "CrowdDiag", 0, ini_path)) {
         cd_from = frame_no + 1; cd_n = 0;
         lg("CROWDDIAG start frame %u\n", cd_from);
     }
@@ -3404,7 +3550,7 @@ static void cd_frame(void)
     cd_ntgt = 0;
     lg("CROWDDIAG done (%d changing slots)\n", shown);
     cd_from = 0;
-    WritePrivateProfileStringA("Debug", "CrowdDiag", "0", ini_path);
+    ini_write("Debug", "CrowdDiag", "0", ini_path);
 }
 /* Kitserver's 2D kits on Strip Selection (kserv.dll): drawn over the picture in screen pixels, placed for 4:3 so that they
  * cover the game's own kits. Those are squeezed towards the middle by k: the same is done to everything kserv draws
@@ -4348,7 +4494,7 @@ static void page_dump(void)
 {
     static int last = -1;
     DWORD *A = *(DWORD **)0x03A79AE4;
-    int sn = GetPrivateProfileIntA("Debug", "Shot", 0, ini_path), k;
+    int sn = ini_int("Debug", "Shot", 0, ini_path), k;
     if (last < 0 || sn == last) { last = sn; return; }
     last = sn;
     shot_pending = 1;
@@ -4381,7 +4527,7 @@ static void peek_frame(void)
     static int na, val[16];
     char s[256];
     int i;
-    GetPrivateProfileStringA("Debug", "Peek", "", s, sizeof s, ini_path);
+    ini_str("Debug", "Peek", "", s, sizeof s, ini_path);
     if (strcmp(s, last_s)) {
         char *p = s;
         strcpy(last_s, s);
@@ -5171,13 +5317,13 @@ static void ms_frame(void)
     }
     if (frame_no % 15 == 0) {   /* [Debug] MenuKey changed to N * 100 + pad button (PB_*): one press of it, in menus; Start also in play */
         static int last = -1;
-        int v = GetPrivateProfileIntA("Debug", "MenuKey", 0, ini_path);
+        int v = ini_int("Debug", "MenuKey", 0, ini_path);
         if (last >= 0 && v != last && (!ms_play() || v % 100 == PB_START || v % 100 == 0) && ms_qh == ms_qt) { ms_q[ms_qt] = v % 100 & 15; ms_qt = (ms_qt + 1) & 15; lg("MENUKEY %d\n", v % 100); }
         last = v;
     }
     if (frame_no % 15 == 0) {   /* [Debug] Snap changed: memory snapshot snap<value>.bin */
         static int last = -1;
-        int v = GetPrivateProfileIntA("Debug", "Snap", 0, ini_path);
+        int v = ini_int("Debug", "Snap", 0, ini_path);
         if (last >= 0 && v != last) snap_save(v);
         last = v;
     }
@@ -5489,7 +5635,7 @@ void __cdecl xi_init(void)
     xi_fixes = 0;
     {   /* [Debug] PadSlot = 2 (testing, 2026-12-22): the first pad's entry moved to entry 2, so the keyboard stays player 1
          * and the pad plays as player 2 (two-player tests with one pad) */
-        int slot = GetPrivateProfileIntA("Debug", "PadSlot", 0, ini_path);
+        int slot = ini_int("Debug", "PadSlot", 0, ini_path);
         BYTE *e1 = (BYTE *)0x00F86BDC + 0x2C, *eS = (BYTE *)0x00F86BDC + slot * 0x2C;
         if (slot >= 2 && slot <= 8 && *(DWORD *)e1 && !*(DWORD *)eS) {
             memcpy(eS, e1, 0x2C);
@@ -5561,6 +5707,7 @@ typedef struct {
     signed char font;                   /* the game font it comes from (fs_fonts index, -1 = unknown / string) */
     int noedge;                         /* drawn with a thin outline, 40% of the usual (a menu page title letter;
                                          * 2026-12-16 none, thin since NikoLiberty4 2026-12-16) */
+    int todo;                           /* still to be drawn (fc_flush) */
 } FPLACE;
 typedef struct {
     BYTE *hdr;
@@ -5585,6 +5732,7 @@ typedef struct {
     DWORD sig;                          /* string image: hash of the game's pixels when built (0 = not checked) */
     int xb;                             /* holds a button icon that has an Xbox drawing (xb_find) */
     int stale;                          /* taken over from the previous core: its glyphs are drawn at first use */
+    int todo;                           /* has letters to draw (fc_flush): 1 = those marked, 2 = the whole string */
 } FCACHE;
 static FCACHE fc[FC_MAX];
 static int fc_has(const FCACHE *c, const void *tex)
@@ -5673,10 +5821,29 @@ static DWORD fc_rgba(BYTE *hdr, UINT x, UINT y)  /* a game pixel as D3D ARGB */
 /* use stamp for the cache entries: a counter, not frame_no (frame_no stands still while a match loads, so every image
  * made then had the same stamp and the newest were dropped first: the stadium name lost its font, 2026-12-18) */
 static unsigned fc_tick;
+/* the game's own pixels, enlarged, in a part of the sheet. Each game pixel looked up once, not for each of its 16 copies (NikoLiberty4
+ * 2026-12-29: the first letters of a page took 20 ms and more on a handheld) */
+static void fc_game(FCACHE *c, UINT x0, UINT y0, UINT x1, UINT y1)
+{
+    UINT W = c->w * FS, x, y, i;
+    for (y = y0; y < y1; y++) {
+        DWORD *r = c->buf + y * FS * W, *q = r + x0 * FS;
+        for (x = x0; x < x1; x++, q += FS) { DWORD v = fc_rgba(c->hdr, x, y); for (i = 0; i < FS; i++) q[i] = v; }
+        for (i = 1; i < FS; i++) memcpy(r + i * W + x0 * FS, r + x0 * FS, (x1 - x0) * FS * 4);
+    }
+    c->dirty = 1;
+}
+static int fc_buf(FCACHE *c)            /* the sheet's memory, made when first needed */
+{
+    if (c->buf) return 1;
+    if (!(c->buf = malloc(c->w * FS * c->h * FS * 4))) return 0;
+    if (!c->str) fc_game(c, 0, 0, c->w, c->h);
+    return 1;
+}
+/* add: 1 = a letter sheet, 2 = an image of one string (its memory comes when it is drawn) */
 static FCACHE *fc_get(BYTE *hdr, int add)
 {
     int i;
-    UINT x, y;
     FCACHE *c;
     fc_hand_in();       /* before the first letter: a sheet made anew hid the one taken over (letters in the game's font, 2026-12-26) */
     for (i = 0; i < fc_n; i++) if (fc[i].hdr == hdr) {
@@ -5711,14 +5878,52 @@ static FCACHE *fc_get(BYTE *hdr, int add)
     c->hdr = hdr;
     c->w = *(WORD *)(hdr + 0x14);
     c->h = *(WORD *)(hdr + 0x16);
-    c->buf = malloc(c->w * FS * c->h * FS * 4);
-    for (y = 0; y < c->h * FS; y++)             /* start from the game's own pixels (cells placed before we saw them) */
-        for (x = 0; x < c->w * FS; x++) c->buf[y * c->w * FS + x] = fc_rgba(hdr, x / FS, y / FS);
+    LONGLONG pt = pf_t();
+    c->str = add == 2;
+    if (add != 2) fc_buf(c);                    /* start from the game's own pixels (cells placed before we saw them) */
     c->dirty = 1;
+    pf_add(2, pt);
     lg("FONT cache %p %ux%u fmt %02X added (%d)\n", (void *)hdr, c->w, c->h, hdr[0x19], fc_n);
     return c;
 }
+/* the fonts made so far, each at one size: menus change between two or three sizes all the time, and making one anew (and
+ * measuring its H and g) took longer than drawing its letters (2026-12-29) */
+typedef struct { HFONT f; int px, wt, b, meas, tmok; unsigned id, used; char name[64], face[64]; float capf, descf; TEXTMETRICW tm; } FPOOL;
+#define FPOOL_N 16
+static FPOOL fpool[FPOOL_N];
+static FPOOL *fcur;                     /* the one selected in fc_dc */
+static unsigned fp_id, fp_tick;
+static void fc_font_new(int px);
 static void fc_font_make(int px)
+{
+    int i, k = 0;
+    if (fcur && px == fc_font_px && !strcmp(fc_font_name, opt.font_name) && fc_font_wt == opt.font_weight && fc_font_b == fc_bold) return;
+    for (i = 0; i < FPOOL_N; i++) {
+        FPOOL *p = &fpool[i];
+        if (p->f && p->px == px && p->wt == opt.font_weight && p->b == fc_bold && !strcmp(p->name, opt.font_name)) {
+            fcur = p;
+            p->used = ++fp_tick;
+            fc_font = p->f; fc_font_px = px; fc_font_wt = p->wt; fc_font_b = p->b;
+            strcpy(fc_font_name, p->name);
+            if (!p->b) strcpy(fc_face, p->face);
+            SelectObject(fc_dc, fc_font);
+            return;
+        }
+        if (fpool[i].used < fpool[k].used) k = i;
+    }
+    {
+        HFONT old = fpool[k].f;
+        fc_font_new(px);                /* selects the new one, then the old one can go */
+        if (old) DeleteObject(old);
+        fcur = &fpool[k];
+        memset(fcur, 0, sizeof *fcur);
+        fcur->f = fc_font; fcur->px = px; fcur->wt = fc_font_wt; fcur->b = fc_font_b;
+        fcur->id = ++fp_id; fcur->used = ++fp_tick;
+        strcpy(fcur->name, fc_font_name);
+        strcpy(fcur->face, fc_face);
+    }
+}
+static void fc_font_new(int px)
 {
     if (!fc_dc) {
         BITMAPINFO bi;
@@ -5735,8 +5940,6 @@ static void fc_font_make(int px)
         SetTextColor(fc_dc, RGB(255, 255, 255));
         SetTextAlign(fc_dc, TA_LEFT | TA_TOP);
     }
-    if (fc_font && px == fc_font_px && !strcmp(fc_font_name, opt.font_name) && fc_font_wt == opt.font_weight && fc_font_b == fc_bold) return;
-    if (fc_font) DeleteObject(fc_font);
     fc_own_load();
     fc_font_wt = opt.font_weight;
     fc_font_b = fc_bold;
@@ -6189,19 +6392,22 @@ static void fc_settle(FCACHE *c, const FPLACE *skip)
  * In the 4x cache copy such a cell is drawn as the button of the chosen pad ([Controller] ButtonIcons):
  *   Xbox (the patch's XInput layout): A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB, LT / RT, View / Menu
  *   PlayStation (PS5 look): outlined symbols in their colours, L1 / R1 / L2 / R2, Create / Options, L3 / R3
+ *   PS3 (DualShock 3, NikoLiberty4 2026-12-29): the symbols in the real pad's colours, SELECT and START as on the pad; only
+ *   with High Resolution Menu Assets on, else the game's own yellow icons
  *   Switch, by position (NikoLiberty4 2026-12-15): B = Cross (bottom), A = Circle (right), Y = Square (left), X = Triangle
  *   (top), L / R, ZL / ZR, - / +, LS / RS
  * Shapes are distance fields; letters are GDI's Arial Bold, kept square on screen (cache units are PXA wider). */
 typedef struct { WORD code; BYTE kind, mark; WCHAR txt[8]; DWORD col; } XBICON;
-enum { XB_FACE, XB_BUMPER, XB_TRIGGER, XB_STICK, XB_KEY, XB_PILL, XB_WORD, XB_CROSS, XB_CROSSR, XB_PETALS };            /* outer shape (XB_PILL: PS5 Create /
+enum { XB_FACE, XB_BUMPER, XB_TRIGGER, XB_STICK, XB_KEY, XB_PILL, XB_WORD, XB_LABEL, XB_CROSS, XB_CROSSR, XB_PETALS };            /* outer shape (XB_PILL: PS5 Create /
                                                                                  * Options, upright, NikoLiberty4 2026-12-20; XB_WORD: PS4 SHARE /
-                                                                                 * OPTIONS, the word on the button, NikoLiberty4 2026-12-25) */
+                                                                                 * OPTIONS, the word on the button, NikoLiberty4 2026-12-25; XB_LABEL:
+                                                                                 * DualShock 3 SELECT / START, a small button over its name, ds_label) */
 enum { XM_TEXT, XM_MENU, XM_VIEW, XM_TRI, XM_CIRC, XM_CROSS, XM_SQUARE, XM_PLUS, XM_MINUS, XM_CREATE,
        XM_UP, XM_RIGHT, XM_DOWN, XM_LEFT, XM_NONE };   /* inside */
 #define XB_N 21   /* + 829B: the Start icon as an arrow (team strategy screen's Autosort, 2026-12-16)
                    * + 8287 / 8288 / 8285 / 8286 D-pad with up / right / down / left lit ("X + up down Scroll"), 8292 the
                    * D-pad alone (NikoLiberty4 2026-12-24): Xbox and Switch Pro a cross, PlayStation four buttons, keyboard the key */
-static const XBICON xb_sets[4][XB_N] = {
+static const XBICON xb_sets[5][XB_N] = {                /* by XB_IX */
     {   /* Xbox */
         {0x8080, XB_FACE, XM_TEXT, L"B", 0xE8453C}, {0x8081, XB_FACE, XM_TEXT, L"A", 0x62C046},
         {0x8082, XB_FACE, XM_TEXT, L"Y", 0xF5C52A}, {0x8083, XB_FACE, XM_TEXT, L"X", 0x3D8FE6},
@@ -6245,9 +6451,23 @@ static const XBICON xb_sets[4][XB_N] = {
         {0x8089, XB_WORD, XM_TEXT, L"SHARE", 0xFFFFFF}, {0x808E, XB_STICK, XM_TEXT, L"R3", 0xFFFFFF},
         {0x808F, XB_STICK, XM_TEXT, L"L3", 0xFFFFFF}, {0x829B, XB_WORD, XM_TEXT, L"OPTIONS", 0xFFFFFF},
         {0x8287, XB_PETALS, XM_UP, L"", 0xFFFFFF}, {0x8288, XB_PETALS, XM_RIGHT, L"", 0xFFFFFF}, {0x8285, XB_PETALS, XM_DOWN, L"", 0xFFFFFF},
+        {0x8286, XB_PETALS, XM_LEFT, L"", 0xFFFFFF}, {0x8292, XB_PETALS, XM_NONE, L"", 0xFFFFFF}},
+    {   /* PS3 (DualShock 3) */
+        {0x8080, XB_FACE, XM_CIRC, L"", 0xF25C4A}, {0x8081, XB_FACE, XM_CROSS, L"", 0x7C98F0},
+        {0x8082, XB_FACE, XM_TRI, L"", 0x38C08A}, {0x8083, XB_FACE, XM_SQUARE, L"", 0xE884C0},
+        {0x8092, XB_FACE, XM_CIRC, L"", 0xF25C4A}, {0x8093, XB_FACE, XM_CROSS, L"", 0x7C98F0},
+        {0x8094, XB_FACE, XM_TRI, L"", 0x38C08A}, {0x8084, XB_BUMPER, XM_TEXT, L"R1", 0xFFFFFF},
+        {0x8086, XB_BUMPER, XM_TEXT, L"L1", 0xFFFFFF}, {0x8085, XB_TRIGGER, XM_TEXT, L"R2", 0xFFFFFF},
+        {0x8087, XB_TRIGGER, XM_TEXT, L"L2", 0xFFFFFF}, {0x8088, XB_LABEL, XM_RIGHT, L"START", 0xFFFFFF},
+        {0x8089, XB_LABEL, XM_NONE, L"SELECT", 0xFFFFFF}, {0x808E, XB_STICK, XM_TEXT, L"R3", 0xFFFFFF},
+        {0x808F, XB_STICK, XM_TEXT, L"L3", 0xFFFFFF}, {0x829B, XB_LABEL, XM_RIGHT, L"", 0xFFFFFF},
+        {0x8287, XB_PETALS, XM_UP, L"", 0xFFFFFF}, {0x8288, XB_PETALS, XM_RIGHT, L"", 0xFFFFFF}, {0x8285, XB_PETALS, XM_DOWN, L"", 0xFFFFFF},
         {0x8286, XB_PETALS, XM_LEFT, L"", 0xFFFFFF}, {0x8292, XB_PETALS, XM_NONE, L"", 0xFFFFFF}}};
-static const char *const ic_names[] = {"PS2", "Auto", "Xbox", "PlayStation", "Switch", "PS4", "Keyboard"};
-static int xb_on;                       /* icon set shown now (xb_tick): 0 = the game's, IC_XBOX / IC_PS / IC_SWITCH / IC_PS4 / IC_KEY */
+static const char *const ic_names[] = {"PS3", "Auto", "Xbox", "PlayStation", "Switch", "PS4", "Keyboard", "PS3, drawn"};
+#define XB_IX(on) ((on) == IC_DS3 ? 4 : (on) - IC_XBOX)     /* xb_on -> xb_sets */
+static int xb_on;                       /* icon set shown now (xb_tick): 0 = the game's, IC_XBOX / IC_PS / IC_SWITCH / IC_PS4 / IC_KEY / IC_DS3 */
+/* are button icons drawn by us? (PS3 with the original look: the game's own) */
+static int ic_drawn(void) { return opt.button_icons != IC_PS3 || opt.highres; }
 /* Keyboard (2026-12-16): each icon as a key cap with the name of the key bound to that PS2 button (keyboard map
  * F86BF0, DirectInput key codes, PS2 order Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square) */
 static XBICON kb_set[XB_N];
@@ -6310,11 +6530,11 @@ static const XBICON *xb_find(FCACHE *c, FPLACE *g, int set)   /* set 0: any (is 
              * Strategy's "Circle: teamwork" worked with Triangle, NikoLiberty4 2026-12-20): the menus swap for every XInput pad */
             /* only while the buttons themselves are swapped (xi_poll: not during play; the PK order screen, NikoLiberty4
              * 2026-12-20) */
-            int sw = opt.xinput && !ms_play() && (set == IC_XBOX || ((set == IC_PS || set == IC_SWITCH || set == IC_PS4) && xi_n > 0));
+            int sw = opt.xinput && !ms_play() && (set == IC_XBOX || ((set == IC_PS || set == IC_SWITCH || set == IC_PS4 || set == IC_DS3) && xi_n > 0));
             if (sw && opt.menu_back == 1) i = i == 0 ? 2 : i == 2 ? 0 : i == 4 ? 6 : i == 6 ? 4 : i;
             else if (sw && opt.menu_back == 2)
                 i = i == 1 ? 0 : i == 2 ? 1 : i == 0 ? 2 : i == 5 ? 4 : i == 6 ? 5 : i == 4 ? 6 : i;
-            return set == IC_KEY ? (kb_set[i].code ? &kb_set[i] : &xb_sets[0][i]) : &xb_sets[set >= IC_XBOX ? set - IC_XBOX : 0][i];
+            return set == IC_KEY ? (kb_set[i].code ? &kb_set[i] : &xb_sets[0][i]) : &xb_sets[set >= IC_XBOX ? XB_IX(set) : 0][i];
         }
     return NULL;
 }
@@ -6531,14 +6751,60 @@ static float xb_dpad(const XBICON *e, float x, float y, float R, float *lit)
     if (e->kind != XB_PETALS) d = xb_min(xb_box(x, y, w, R * 0.98f, rd), xb_box(x, y, R * 0.98f, w, rd));
     return d;
 }
+/* DualShock 3 SELECT / START (NikoLiberty4 2026-12-29): the small button (a bar, or an arrow to the right) over its name, as on the
+ * pad; without a name (829B) the arrow alone, larger. The name is white with a dark outline: it stands on the menu itself */
+static void ds_label(FCACHE *c, FPLACE *g, const XBICON *e)
+{
+    UINT W = c->w * FS;
+    int X0 = g->x0 * FS, Y0 = g->y0 * FS, X1 = g->x1 * FS, Y1 = g->y1 * FS, x, y, i, txt = 0;
+    float bw = (X1 - X0) * xb_ax, bh = (float)(Y1 - Y0), cx = (X0 + X1) * 0.5f, by = Y0 + bh * 0.5f, ty = Y0 + bh * 0.77f, cap = bh * 0.34f;
+    float tcx = 0, tcy = 0, iw = 0, nar = 1, ol = bh * 0.05f, room, r = bh * 0.40f, rim;
+    if (ol < 1) ol = 1;
+    room = bw * 0.90f - 2 * ol;
+    if (e->txt[0] && room > 0) {
+        txt = xb_text(e->txt, cap, &tcx, &tcy, &iw);
+        if (txt && iw * 0.8f > room) {                  /* narrowed to 80% at most, then smaller */
+            cap *= room / (iw * 0.8f);
+            txt = xb_text(e->txt, cap, &tcx, &tcy, &iw);
+        }
+        if (txt && iw > room) nar = iw / room;
+        by = Y0 + bh * 0.27f; r = bh * 0.23f;
+    }
+    rim = r * (e->txt[0] ? 0.22f : 0.16f);
+    if (rim < FS * 0.5f) rim = FS * 0.5f;
+    float ox[16], oy[16];                               /* the outline's directions, once and not for each pixel (65 ms an icon, 2026-12-29) */
+    for (i = 0; i < 16; i++) { ox[i] = cosf(i * 0.3926991f) * ol * nar; oy[i] = sinf(i * 0.3926991f) * ol; }
+    for (y = Y0; y < Y1; y++)
+        for (x = X0; x < X1; x++) {
+            float sx = (x + 0.5f - cx) * xb_ax, sy = y + 0.5f - by, d, a, k = 0, o = 0;
+            DWORD col;
+            if (e->mark == XM_RIGHT) d = xb_tri(sy, -(sx + r * 0.25f), r * 0.86f) - r * 0.14f;       /* turned to the right, corners rounded */
+            else d = xb_box(sx, sy, r * 1.75f, r * 0.72f, r * 0.18f);
+            a = xb_cl(0.5f - d);
+            col = xb_mix(0x9A9A9A, 0x3A3A3C, xb_cl(0.5f - (d + rim)));
+            if (txt) {
+                float px = tcx + sx * nar, py = tcy + (y + 0.5f - ty);
+                k = xb_tex(px, py);
+                for (i = 0; i < 16; i++) {
+                    float v = xb_tex(px + ox[i], py + oy[i]);
+                    if (v > o) o = v;
+                }
+                if (k > o) o = k;
+                if (o > 0) { col = xb_mix(a > 0 ? col : 0x101010, xb_mix(0x101010, e->col, k), o); if (o > a) a = o; }
+            }
+            c->buf[y * W + x] = a <= 0 ? 0 : (DWORD)(a * 255 + 0.5f) << 24 | col;
+        }
+    c->dirty = 1;
+}
 static int xb_light;   /* drawing the DualSense photo's face buttons (pp_icons): white caps, grey ring and symbol */
-static void xb_draw(FCACHE *c, FPLACE *g, const XBICON *e)
+static void xb_draw1(FCACHE *c, FPLACE *g, const XBICON *e)
 {
     UINT W = c->w * FS;
     int X0 = g->x0 * FS, Y0 = g->y0 * FS, X1 = g->x1 * FS, Y1 = g->y1 * FS, x, y, txt = 0;
     float cx = (X0 + X1) * 0.5f, cy = (Y0 + Y1) * 0.5f, bw = (X1 - X0) * xb_ax, bh = (float)(Y1 - Y0);
     float R = (bw < bh ? bw : bh) * 0.5f - FS * 0.5f, hx = bw * 0.5f - FS * 0.5f, hy = bh * 0.37f, rim, cap, tcx = 0, tcy = 0, nar = 1;
     const DWORD fill = xb_light ? 0xF4F4F6 : 0x1C1C1C, edge = xb_light ? 0xA8A8AC : 0x8C8C8C, mcol = xb_light ? 0x8E8E94 : e->col;
+    if (e->kind == XB_LABEL) { ds_label(c, g, e); return; }
     if (hx > bh * 0.85f) hx = bh * 0.85f;
     if (e->kind == XB_TRIGGER) hy = bh * 0.40f;
     cap = e->kind == XB_FACE ? R * 1.0f : e->kind == XB_STICK ? R * 0.62f : hy * (e->txt[1] ? 0.92f : 1.05f);
@@ -6863,7 +7129,116 @@ static int mm_draw(FCACHE *c, FPLACE *g)
     c->dirty = 1;
     return 1;
 }
-static void fc_draw(FCACHE *c, FPLACE *g)
+/* What was drawn once is kept: the same letter in the same size, colour and place within its cell comes back in sheet after sheet
+ * (every page's own, and the pause menu's each time), and the button icons as well (2026-12-29) */
+typedef struct {
+    DWORD kind;                         /* 1 a letter, 2 a button icon */
+    DWORD id, ch;                       /* font (FPOOL.id) and character; an icon: its settings */
+    int w, h, r, rs, big, S, gk;
+    DWORD fill, edge;
+    int tx, by, scx, sx, sy, dq, uq;    /* place and scale in small steps */
+    XBICON e;
+} BKEY;
+typedef struct { BKEY k; DWORD *px; } BKEPT;
+#define BK_N 2048
+#define BK_MAX (12 << 20)               /* bytes in all; then it starts anew */
+static BKEPT bk[BK_N];
+static int bk_n, bk_bytes;
+static void bk_clear(void)
+{
+    int i;
+    for (i = 0; i < BK_N; i++) free(bk[i].px);
+    memset(bk, 0, sizeof bk);
+    bk_n = bk_bytes = 0;
+}
+static BKEPT *bk_slot(const BKEY *k)    /* its place: filled (px set) or free */
+{
+    const BYTE *p = (const BYTE *)k;
+    DWORD h = 2166136261u;
+    UINT i;
+    for (i = 0; i < sizeof *k; i++) h = (h ^ p[i]) * 16777619u;
+    for (i = h % BK_N; bk[i].px && memcmp(&bk[i].k, k, sizeof *k); i = (i + 1) % BK_N) ;
+    return &bk[i];
+}
+static DWORD *bk_new(const BKEY *k)     /* memory for a picture, kept under k */
+{
+    BKEPT *s;
+    int n = k->w * k->h * 4;
+    if (n <= 0 || n > 1 << 20) return NULL;
+    if (bk_n >= BK_N * 3 / 4 || bk_bytes + n > BK_MAX) bk_clear();
+    s = bk_slot(k);
+    if (!s->px) { if (!(s->px = malloc(n))) return NULL; s->k = *k; bk_n++; bk_bytes += n; }
+    return s->px;
+}
+static int bk_q(float v, float n) { return (int)floorf(v * n + 0.5f); }
+/* a picture into the sheet; S: a string's letter, whose box may lie over its neighbour's: the stronger one stays */
+static void bk_put(FCACHE *c, const DWORD *px, int X0, int Y0, int w, int h, int S)
+{
+    UINT W = c->w * FS;
+    int x, y;
+    for (y = 0; y < h; y++, px += w) {
+        DWORD *q = c->buf + (Y0 + y) * W + X0;
+        if (!S) memcpy(q, px, w * 4);
+        else for (x = 0; x < w; x++) if (px[x] >> 24 > q[x] >> 24) q[x] = px[x];
+    }
+    c->dirty = 1;
+}
+static void xb_draw(FCACHE *c, FPLACE *g, const XBICON *e)
+{
+    BKEY k;
+    BKEPT *s;
+    DWORD *p;
+    UINT W = c->w * FS;
+    int y, X0 = g->x0 * FS, Y0 = g->y0 * FS;
+    memset(&k, 0, sizeof k);
+    k.kind = 2; k.w = (g->x1 - g->x0) * FS; k.h = (g->y1 - g->y0) * FS;
+    k.id = (opt.highres ? 1 : 0) | (xb_light ? 2 : 0); k.sx = bk_q(xb_ax, 65536); k.sy = bk_q(xb_lwk, 65536);
+    k.e.code = e->code; k.e.kind = e->kind; k.e.mark = e->mark; k.e.col = e->col;
+    lstrcpynW(k.e.txt, e->txt, 8);
+    s = bk_slot(&k);
+    if (s->px) { bk_put(c, s->px, X0, Y0, k.w, k.h, 0); return; }
+    xb_draw1(c, g, e);
+    if ((p = bk_new(&k))) for (y = 0; y < k.h; y++) memcpy(p + y * k.w, c->buf + (Y0 + y) * W + X0, k.w * 4);
+}
+/* a character's measures in the font now selected; its picture stays in fc_bits right after the first time (fgl_fresh) */
+typedef struct { unsigned id; WCHAR ch; short miss, abc; int x0, y0, x1, y1; ABCFLOAT a; } FGLYPH;
+static FGLYPH fgl[2048];
+static int fgl_fresh;                   /* fc_bits holds the letter just measured */
+static FGLYPH *fc_glyph(WCHAR ch)
+{
+    FGLYPH *m = &fgl[(ch * 31u + fcur->id * 389u) & 2047];
+    int h, xa, xb, ya, yb, x, y, top = FC_DIB / 4;
+    WORD gi = 0xFFFF;
+    fgl_fresh = 0;
+    if (!fcur->tmok) { GetTextMetricsW(fc_dc, &fcur->tm); fcur->tmok = 1; }
+    if (m->id == fcur->id && m->ch == ch) return m;
+    memset(m, 0, sizeof *m);
+    m->id = fcur->id; m->ch = ch;
+    m->x0 = m->y0 = FC_DIB; m->x1 = m->y1 = -1;
+    m->abc = GetCharABCWidthsFloatW(fc_dc, ch, ch, &m->a) != 0;
+    /* characters the font lacks (button icons use private codes): no font fallback */
+    if (GetGlyphIndicesW(fc_dc, &ch, 1, &gi, GGI_MARK_NONEXISTING_GLYPHS) == GDI_ERROR || gi == 0xFFFF) { m->miss = 1; return m; }
+    memset(fc_bits, 0, FC_DIB * FC_DIB * 4);
+    TextOutW(fc_dc, FC_DIB / 4, top, &ch, 1);
+    GdiFlush();
+    /* the ink box: only around the letter (one line height to the left, three to the right), not the whole DIB */
+    h = fcur->tm.tmHeight; xa = FC_DIB / 4 - h; xb = FC_DIB / 4 + 3 * h; ya = top - h / 2; yb = top + h + h / 2;
+    if (xa < 0) xa = 0;
+    if (ya < 0) ya = 0;
+    if (xb > FC_DIB) xb = FC_DIB;
+    if (yb > FC_DIB) yb = FC_DIB;
+    for (y = ya; y < yb; y++)
+        for (x = xa; x < xb; x++)
+            if ((fc_bits[y * FC_DIB + x] & 0xFF) >= 32) {
+                if (x < m->x0) m->x0 = x;
+                if (x > m->x1) m->x1 = x;
+                if (y < m->y0) m->y0 = y;
+                if (y > m->y1) m->y1 = y;
+            }
+    fgl_fresh = 1;
+    return m;
+}
+static void fc_draw1(FCACHE *c, FPLACE *g)
 {
     UINT W = c->w * FS, x, y;
     int sx0 = FC_DIB, sy0 = FC_DIB, sx1 = -1, sy1 = -1, X0 = g->x0 * FS, Y0 = g->y0 * FS, X1 = g->x1 * FS,
@@ -6884,10 +7259,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         if (e) c->xb = 1;
         if (e && xb_on) { xb_draw(c, g, e); return; }
         if (!opt.sharp_font) {      /* font off (cache kept for its Xbox icons): other glyphs as the game drew them */
-            UINT xx, yy;
-            for (yy = g->y0 * FS; yy < (UINT)g->y1 * FS; yy++)
-                for (xx = g->x0 * FS; xx < (UINT)g->x1 * FS; xx++) c->buf[yy * W + xx] = fc_rgba(c->hdr, xx / FS, yy / FS);
-            c->dirty = 1;
+            fc_game(c, g->x0, g->y0, g->x1, g->y1);
             return;
         }
     }
@@ -6906,7 +7278,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
                 if ((fc_clut(c->hdr, q) & 0xFFFFFF) == (fc_clut(c->hdr, bi) & 0xFFFFFF) && (fc_clut(c->hdr, q) >> 24) > (fc_clut(c->hdr, bi) >> 24)) bi = q;
         if (bi > 0) fill = fc_clut(c->hdr, bi);
     }
-    if ((c->str || !g->pad) && c->hdr[0x19] == 0x14) {
+    if (rows >= 20 && (c->str || !g->pad) && c->hdr[0x19] == 0x14) {     /* rows first: a small string's image may be gone by now (fc_flush) */
         UINT xx, yy;
         int q;
         /* string images too (NikoLiberty4 2026-12-20: the goal banner's score digits, 32x64 images of 40 rows, white with a
@@ -6937,12 +7309,15 @@ static void fc_draw(FCACHE *c, FPLACE *g)
     WCHAR ch = fc_uni(g->code);
     static float cov[FC_DIB * FC_DIB];
     float sc, sch, scv, by, tcx, scx, capf, sxs, dsq, usq;
-    OUTLINETEXTMETRICW om;
     TEXTMETRICW tm;
+    const FGLYPH *gm;
+    BKEY key;
+    DWORD *out;
+    static DWORD tmp[FC_DIB * FC_DIB];
     c->dirty = 1;
+    memset(&key, 0, sizeof key);
     if (!S)
-    for (y = Y0; y < (UINT)Y1; y++)                 /* fallback: the game's own glyph, enlarged */
-        for (x = X0; x < (UINT)X1; x++) c->buf[y * W + x] = fc_rgba(c->hdr, x / FS, y / FS);
+        fc_game(c, g->x0, g->y0, g->x1, g->y1);     /* fallback: the game's own glyph, enlarged */
     if (g->ix1 <= g->ix0 || g->iy1 <= g->iy0 || X1 - X0 > FC_DIB / 2 || Y1 - Y0 > FC_DIB / 2 || rows < 4) return;
     if (!S && rows == 16 && fc_mark(g->code)) {
         for (y = Y0; y < (UINT)Y1; y++)
@@ -6952,24 +7327,20 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         goto colours;
     }
     fc_font_make(rows * FS);
-    {   /* characters the font lacks (button icons use private codes): keep the game's; no font fallback */
-        WORD gi = 0xFFFF;
-        if (GetGlyphIndicesW(fc_dc, &ch, 1, &gi, GGI_MARK_NONEXISTING_GLYPHS) == GDI_ERROR || gi == 0xFFFF) {
-            static WORD seen[64];
-            static int ns;
-            int q;
-            for (q = 0; q < ns && seen[q] != ch; q++) ;
-            if (q == ns && ns < 64) { seen[ns++] = ch; lg("FONT missing %04X (rec %p)\n", ch, (void *)g); }
-            return;
-        }
+    if (!fcur) return;
+    gm = fc_glyph(ch);
+    if (gm->miss) {     /* characters the font lacks (button icons use private codes): keep the game's */
+        static WORD seen[64];
+        static int ns;
+        int q;
+        for (q = 0; q < ns && seen[q] != ch; q++) ;
+        if (q == ns && ns < 64) { seen[ns++] = ch; lg("FONT missing %04X (rec %p)\n", ch, (void *)g); }
+        return;
     }
-    GetTextMetricsW(fc_dc, &tm);
+    tm = fcur->tm;
     {   /* the font's capital height: ink height of 'H' (the metrics' value proved unreliable) */
-        static int cap_px, cap_wt, cap_b;
-        static char cap_name[64];
-        if (cap_px != fc_font_px || strcmp(cap_name, fc_font_name) || cap_wt != fc_font_wt || cap_b != fc_font_b) {
-            cap_wt = fc_font_wt;
-            cap_b = fc_font_b;
+        if (!fcur->meas) {
+            fgl_fresh = 0;
             WCHAR H = 'H';
             int t = FC_DIB, b = -1;
             memset(fc_bits, 0, FC_DIB * FC_DIB * 4);
@@ -6988,8 +7359,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
                     if ((fc_bits[y * FC_DIB + x] & 0xFF) >= 32) b = y;
             fc_descf = (float)(b + 1 - (int)(top + tm.tmAscent));
             if (b < 0 || fc_descf < 0 || fc_descf > tm.tmDescent) fc_descf = (float)tm.tmDescent;
-            cap_px = fc_font_px;
-            strcpy(cap_name, fc_font_name);
+            fcur->meas = 1; fcur->capf = fc_capf; fcur->descf = fc_descf;
             {
                 char face[64] = "";
                 GetTextFaceA(fc_dc, sizeof face, face);
@@ -6997,27 +7367,10 @@ static void fc_draw(FCACHE *c, FPLACE *g)
                    fc_font_px, fc_capf, fc_descf, tm.tmAscent, face, tm.tmWeight, tm.tmItalic);
             }
         }
+        fc_capf = fcur->capf; fc_descf = fcur->descf;
         capf = fc_capf;
     }
-    (void)om;
-    memset(fc_bits, 0, FC_DIB * FC_DIB * 4);
-    TextOutW(fc_dc, FC_DIB / 4, top, &ch, 1);
-    GdiFlush();
-    {   /* the ink box: only around the letter (one line height to the left, three to the right), not the whole DIB */
-        int h = tm.tmHeight, xa = FC_DIB / 4 - h, xb = FC_DIB / 4 + 3 * h, ya = top - h / 2, yb = top + h + h / 2;
-        if (xa < 0) xa = 0;
-        if (ya < 0) ya = 0;
-        if (xb > FC_DIB) xb = FC_DIB;
-        if (yb > FC_DIB) yb = FC_DIB;
-        for (y = ya; y < (UINT)yb; y++)
-            for (x = xa; x < (UINT)xb; x++)
-                if ((fc_bits[y * FC_DIB + x] & 0xFF) >= 32) {
-                    if ((int)x < sx0) sx0 = x;
-                    if ((int)x > sx1) sx1 = x;
-                    if ((int)y < sy0) sy0 = y;
-                    if ((int)y > sy1) sy1 = y;
-                }
-    }
+    sx0 = gm->x0; sy0 = gm->y0; sx1 = gm->x1; sy1 = gm->y1;
     if (sx1 < 0) return;                            /* nothing drawn: keep the game's */
     sx1++; sy1++;
     if (c->str) {
@@ -7072,7 +7425,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         sxs = f;
         scx = FC_DIB / 4.0f;
         tcx = g->sx0 * FS + g->u * sch * f;
-        if (GetCharABCWidthsFloatW(fc_dc, ch, ch, &a)) tcx += a.abcfA * (opt.font_track / 100.0f - 1) * sch * sxs;
+        if (a = gm->a, gm->abc) tcx += a.abcfA * (opt.font_track / 100.0f - 1) * sch * sxs;
         {   /* o narrower around its ink centre, as below (string images: "Set Formation", 2026-12-20) */
             WCHAR lc = (ch >= 0xF2 && ch <= 0xF6) || ch == 0xF8 ? L'o' : ch;
             if (lc == L'o' && sx1 > sx0 && strcmp(fc_face, FC_OWN)) {     /* made for Helvetica Neue: with Heros it left a gap after each o (NikoLiberty4 2026-12-25) */
@@ -7099,7 +7452,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         sxs *= st;
         if (fc_bold && ex > 0) {    /* SemiBold in the slot of the (narrower) Medium letter: condensed to its advance */
             ABCFLOAT a;
-            if (GetCharABCWidthsFloatW(fc_dc, ch, ch, &a)) {
+            if (a = gm->a, gm->abc) {
                 float ba = (a.abcfA + a.abcfB + a.abcfC) * sch / FS;
                 if (ba > ex) sxs *= ex / ba;
             }
@@ -7107,7 +7460,7 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         tcx = X0 + rp + (ex > 0 ? (ad - ex * st) / 2 : 0) * FS;
         {   /* Spacing %: the left side space scaled too (the ink moves by A * (Spacing - 100%)) */
             ABCFLOAT a;
-            if (GetCharABCWidthsFloatW(fc_dc, ch, ch, &a)) tcx += a.abcfA * (opt.font_track / 100.0f - 1) * sch * sxs;
+            if (a = gm->a, gm->abc) tcx += a.abcfA * (opt.font_track / 100.0f - 1) * sch * sxs;
         }
         {   /* the game shows only the cell: ink past its right edge was cut (round letters like o in a bold font,
              * 2026-12-14). Move the letter left into free room first, then squeeze what still does not fit */
@@ -7151,6 +7504,20 @@ static void fc_draw(FCACHE *c, FPLACE *g)
         if (tcx - w / 2 < X0 + rp) tcx = X0 + rp + w / 2;
         if (tcx + w / 2 > X1 - rp) tcx = X1 - rp - w / 2;
     }
+    key.kind = 1; key.id = fcur->id; key.ch = ch; key.w = X1 - X0; key.h = Y1 - Y0; key.r = r; key.S = S;
+    key.big = rows < 24; key.fill = fill; key.edge = edge; key.rs = FONT_RS; key.gk = bk_q(g_k, 4096);
+    if (opt.font_res != FONT_FINE) key.rs = key.rs * 256 + (X0 & 3) * 4 + (Y0 & 3);        /* fc_low's grid lies on the game's pixels */
+    key.tx = bk_q(tcx - X0, 1024); key.by = bk_q(by - Y0, 1024); key.scx = bk_q(scx, 1024);
+    key.sx = bk_q(sch * sxs, 1 << 20); key.sy = bk_q(scv, 1 << 20); key.dq = bk_q(dsq, 65536); key.uq = bk_q(usq, 65536);
+    {
+        const BKEPT *s = bk_slot(&key);
+        if (s->px) { bk_put(c, s->px, X0, Y0, key.w, key.h, S); return; }
+    }
+    if (!fgl_fresh) {
+        memset(fc_bits, 0, FC_DIB * FC_DIB * 4);
+        TextOutW(fc_dc, FC_DIB / 4, top, &ch, 1);
+        GdiFlush();
+    }
     for (y = Y0; y < (UINT)Y1; y++)
         for (x = X0; x < (UINT)X1; x++) {
             float fx = scx + (x + 0.5f - tcx) / (sch * sxs) - 0.5f, fy = top + tm.tmAscent + (y + 0.5f - by) / scv - 0.5f, v = 0;
@@ -7172,21 +7539,41 @@ colours:
                                 * smoothed back up like a low-resolution texture drawn larger (bilinear) */
         fc_low(cov, X0, Y0, X1, Y1);
     }
+    struct { signed char dx, dy; float k; } of[441];
+    int nof = 0, bx0 = X1, by0 = Y1, bx1 = -1, by1 = -1;    /* where the letter covers anything */
+    if (r > 0) {
+        int dx, dy, d2, m = r > 10 ? 10 : r;
+        for (y = Y0; y < (UINT)Y1; y++)
+            for (x = X0; x < (UINT)X1; x++)
+                if (cov[(y - Y0) * (X1 - X0) + (x - X0)] > 0) {
+                    if ((int)x < bx0) bx0 = x;
+                    if ((int)x > bx1) bx1 = x;
+                    if ((int)y < by0) by0 = y;
+                    if ((int)y > by1) by1 = y;
+                }
+        for (d2 = 0; d2 <= (m + 0.5f) * (m + 0.5f); d2++)
+            for (dy = -m; dy <= m; dy++)
+                for (dx = -m; dx <= m; dx++)
+                    if (dx * dx + dy * dy == d2) {
+                        of[nof].dx = (signed char)dx; of[nof].dy = (signed char)dy;
+                        of[nof++].k = d2 > (r - 0.5f) * (r - 0.5f) ? 0.5f : 1.0f;
+                    }
+    }
+    out = key.kind ? bk_new(&key) : NULL;
+    if (!out) out = tmp;
     for (y = Y0; y < (UINT)Y1; y++)                 /* colours; outline = coverage dilated by the game's pad */
         for (x = X0; x < (UINT)X1; x++) {
             float c0 = cov[(y - Y0) * (X1 - X0) + (x - X0)], e = 0;
             DWORD a, rr, gg, bb;
-            if (r > 0) {
-                int dx, dy;
-                for (dy = -r; dy <= r && e < 1; dy++)
-                    for (dx = -r; dx <= r; dx++) {
-                        int xx = x + dx, yy = y + dy;
-                        float d2 = (float)(dx * dx + dy * dy), w;
-                        if (xx < X0 || xx >= X1 || yy < Y0 || yy >= Y1 || d2 > (r + 0.5f) * (r + 0.5f)) continue;
-                        w = cov[(yy - Y0) * (X1 - X0) + (xx - X0)];
-                        if (d2 > (r - 0.5f) * (r - 0.5f)) w *= 0.5f;
-                        if (w > e) e = w;
-                    }
+            if (r > 0 && (int)x >= bx0 - r && (int)x <= bx1 + r && (int)y >= by0 - r && (int)y <= by1 + r) {
+                int q;
+                for (q = 0; q < nof && e < 0.5f; q++) {     /* from the middle outwards; half cover already gives the full outline */
+                    int xx = x + of[q].dx, yy = y + of[q].dy;
+                    float w;
+                    if (xx < bx0 || xx > bx1 || yy < by0 || yy > by1) continue;
+                    w = cov[(yy - Y0) * (X1 - X0) + (xx - X0)] * of[q].k;
+                    if (w > e) e = w;
+                }
                 e = e * 2 > 1 ? 1 : e * 2;
             }
             if (e < c0) e = c0;
@@ -7199,18 +7586,44 @@ colours:
             if (rr > 255) rr = 255;
             if (gg > 255) gg = 255;
             if (bb > 255) bb = 255;
-            if (S) {        /* overlapping glyph boxes: keep the strongest coverage (edge colour where outlined) */
-                if (a > c->buf[y * W + x] >> 24) c->buf[y * W + x] = a << 24 | rr << 16 | gg << 8 | bb;
-                continue;
-            }
-            c->buf[y * W + x] = a << 24 | rr << 16 | gg << 8 | bb;
+            out[(y - Y0) * (X1 - X0) + (x - X0)] = a << 24 | rr << 16 | gg << 8 | bb;
         }
+    bk_put(c, out, X0, Y0, X1 - X0, Y1 - Y0, S);
     if (gl_lines < 400) {
         gl_lines++;
         lg("FONT glyph %04X '%c' cell %u,%u-%u,%u ink %u,%u-%u,%u pad %u baseline %d cap %d scale %.3f\n", g->code,
            g->code >= 32 && g->code < 127 ? g->code : '?', g->x0, g->y0, g->x1, g->y1, g->ix0, g->iy0, g->ix1, g->iy1,
            g->pad, bl, cap, sc);
     }
+}
+/* A letter is only marked here and drawn when its sheet is next shown (fc_flush): several come into a sheet at once, and each can move
+ * the baseline of the others, which were then drawn again and again. Names are made by the hundred while a match loads, most of
+ * them never seen (2026-12-29) */
+static void fc_draw(FCACHE *c, FPLACE *g)
+{
+    g->todo = 1;
+    if (!c->todo) c->todo = 1;
+}
+static void str_draw(FCACHE *c);
+static void fc_flush(FCACHE *c)
+{
+    int j;
+    LONGLONG t;
+    if (!c->todo) return;
+    if (!c->str && (!fc_ok(c->hdr) || c->w != *(WORD *)(c->hdr + 0x14) || c->h != *(WORD *)(c->hdr + 0x16))) {   /* the game's image is gone */
+        lg("FONT letters of %p not drawn, its image is gone (frame %u)\n", (void *)c->hdr, frame_no);
+        c->todo = 0;
+        return;
+    }
+    if (!fc_buf(c)) return;
+    if (c->str) { t = pf_t(); str_draw(c); pf_add(0, t); }
+    else for (j = 0; j < c->np; j++) if (c->pl[j].todo) {
+        t = pf_t();
+        fc_draw1(c, &c->pl[j]);
+        c->pl[j].todo = 0;
+        pf_add(c->hdr[0x19] == 0x13, t);
+    }
+    c->todo = 0;
 }
 /* FontSpacing: the glyph records' advance byte (+6, game px) set from the font's own advance widths. Font data D =
  * **(arg1 of 95A1E0); D+4 = 54 ranges {u16 count, records ptr}; records are 16 bytes sorted by code (+0). */
@@ -7390,7 +7803,7 @@ static int fs_apply(BYTE *D, int rows, int pad)
     }
     fs_on = 1;
     {   /* [Debug] WatchAdvance = char code: read/write watch on that letter's advance byte (finds the layout code) */
-        int wc = GetPrivateProfileIntA("Debug", "WatchAdvance", 0, ini_path), q;
+        int wc = ini_int("Debug", "WatchAdvance", 0, ini_path), q;
         if (wc) for (q = 0; q < fs_n; q++) if ((WORD)*(DWORD *)fs_rec[q] == wc) {
             watch_rw = 1;
             watch_apply((DWORD)(fs_rec[q] + 6));
@@ -7563,7 +7976,7 @@ static void fc_place(FCACHE *c, FPLACE *gp)
     }
     for (i = 0; i < c->np; i++) if (c->pl[i].x0 == g.x0 && c->pl[i].y0 == g.y0) break;
     if (i == c->np) {
-        if (c->np >= FP_MAX) c->np = 0;
+        if (c->np >= FP_MAX) { fc_flush(c); c->np = 0; }
         i = c->np++;
     }
     p = &c->pl[i];
@@ -7622,9 +8035,10 @@ void __cdecl glyph_post(DWORD *E)
     /* with the font off only the button icon caches (8 bpp) are followed, for their Xbox icons; the game's letter
      * widths (FontSpacing) go back first (High Resolution Menu Assets Off kept our spacing on the game font, 2026-12-20) */
     if (!opt.sharp_font && fs_on) fs_restore();
-    if (!opt.sharp_font && !(opt.button_icons != IC_PS2 && fc_ok(hdr) && hdr[0x19] == 0x13)) return;
+    if (!opt.sharp_font && !(ic_drawn() && fc_ok(hdr) && hdr[0x19] == 0x13)) return;
     if (IsBadReadPtr(rec, 0x10) || !(c = fc_get(hdr, 1))) return;
-    if (c->str) { c->str = 0; c->np = 0; c->sig = 0; }      /* was a string image at this address */
+    if (c->str) { c->str = 0; c->np = 0; c->sig = 0; c->todo = 0; }      /* was a string image at this address */
+    if (!fc_buf(c)) return;
     font = -1;
     if (opt.sharp_font) {   /* FontSpacing: font data from 95A1E0's first argument (its esp0 = E + 0x40). Every font,
                              * outlined ones too (team names, Select Team's TWK / ATT labels: game spacing with our
@@ -7704,7 +8118,7 @@ void __cdecl glyph_hit(BYTE *ent, BYTE *arg1, DWORD code)
     BYTE *sl;
     if (gh_seen[h][0] == (DWORD)ent && gh_seen[h][1] == code) return;
     gh_mark(ent, code);
-    if (!opt.sharp_font && opt.button_icons == IC_PS2) return;
+    if (!opt.sharp_font && !ic_drawn()) return;
     if (IsBadReadPtr(ent, 0x40) || IsBadReadPtr(sl = *(BYTE **)(ent + 4), 4) || !*(DWORD *)0x03A68068) return;
     memset(E, 0, sizeof E);
     E[1] = (DWORD)(sl - 0x10);                          /* glyph_post reads the image at slot + 0x10 */
@@ -7751,6 +8165,13 @@ static int str_lines;
 /* lay a string image out with the font's own advances (pen offsets in font units) and draw it again from clear */
 static void str_redraw(FCACHE *c)
 {
+    int j;
+    /* the big ones (the score, 40 rows) at once: their colours are read from the game's image, which may be gone later */
+    for (j = 0; j < c->np; j++) if (c->pl[j].y1 - c->pl[j].y0 >= 20) { if (fc_buf(c)) str_draw(c); return; }
+    if (c->np) c->todo = 2;
+}
+static void str_draw(FCACHE *c)
+{
     int j, rows = 0;
     float u = 0;
     UINT k;
@@ -7761,7 +8182,8 @@ static void str_redraw(FCACHE *c)
         ABCFLOAT a;
         WCHAR ch = fc_uni(c->pl[j].code);
         c->pl[j].u = u;
-        if (GetCharABCWidthsFloatW(fc_dc, ch, ch, &a)) u += fs_advc(ch, a);
+        const FGLYPH *m = fcur ? fc_glyph(ch) : NULL;
+        if (m && (a = m->a, m->abc)) u += fs_advc(ch, a);
         else u += (c->pl[j].x1 - c->pl[j].x0) * FS;
     }
     for (j = 0; j < c->np; j++) {
@@ -7773,8 +8195,9 @@ static void str_redraw(FCACHE *c)
     if (str_lines < 200 && c->np)
         lg("  font width %.1f, game width %u -> x%.2f\n", u / FS, c->pl[0].sw, c->pl[0].sw * FS / (u > 0 ? u : 1));
     for (k = 0; k < c->w * FS * c->h * FS; k++) c->buf[k] = c->sfill & 0xFFFFFF;
-    for (j = 0; j < c->np; j++) fc_draw(c, &c->pl[j]);
+    for (j = 0; j < c->np; j++) { fc_draw1(c, &c->pl[j]); c->pl[j].todo = 0; }
     c->dirty = 1;
+    c->todo = 0;
 }
 void __cdecl str_post(BYTE *hdr)
 {
@@ -7809,9 +8232,10 @@ logged:
         fc[i].np = 0;
         break;
     }
-    if (!(c = fc_get(hdr, 1))) return;
+    if (!(c = fc_get(hdr, 2))) return;
     c->str = 1;
     c->np = 0;
+    c->todo = 0;
     memset(c->base, 0, sizeof c->base);
     memset(c->capk, 0, sizeof c->capk);
     memset(c->capj, 0, sizeof c->capj);
@@ -7873,7 +8297,10 @@ logged:
         }
         c->np++;
     }
-    if (!c->np || xe <= xs) return;
+    if (!c->np || xe <= xs) {           /* nothing of ours: the game's own picture */
+        if (c->buf || (c->buf = malloc(c->w * FS * c->h * FS * 4))) fc_game(c, 0, 0, c->w, c->h);
+        return;
+    }
     if (nacc) {   /* the other glyphs' capital samples, once the baseline is known from all of them (fc_capmore) */
         int j, bl = fc_sbase(c);
         for (j = 0; j < c->np; j++)
@@ -7916,6 +8343,7 @@ typedef struct { unsigned long long h; IDirect3DTexture8 *hi; int st; char name[
                  int gen; DWORD *orig; UINT w, h2; char key[96]; int var; } HDTEX;   /* st 0 new, 1 ok, -1 failed; gen: built
                                                                              * here (1 + hd_gen index), orig = the game's
                                                                              * pixels, key = font settings it was made with */
+static void hd_ahead(HDTEX *e);
 /* Built-in replacements with the custom font ([Font] Enabled, 2026-12-16): game textures holding words as pictures. The
  * texture is enlarged 4x and each word drawn again with the font (white, as in the original: the game tints it).
  * Word boxes = the original letters' ink, in texture pixels (x0, y0 inclusive, x1, y1 exclusive); align 0 left,
@@ -8040,41 +8468,44 @@ static const struct { unsigned long long h; UINT w, h2; const char *n; const BYT
 #define MS_N ((int)(sizeof ms_sheet / sizeof *ms_sheet))
 /* Menu backgrounds in wide screen (NikoLiberty4 2026-12-25): the Xbox 360 version's pictures of the same art, which was made for 16:9, in place
  * of the 4:3 ones stretched. widescreen6_assets/bg_*.jpg, 2560x1664, the screen shows rows 104..1560 as it does 32..480 of the game's 512 (tools/
- * hd_backgrounds.py). Not on screens near 4:3 or with StretchBackgrounds 0; [Assets] HighRes. Gen -200 - index */
-static const struct { unsigned long long h; const char *n; const BYTE **p, **e; } bg_sheet[] = {
-    {0x3c739ce2464c0194ULL, "c_afr_bg", &bg_c_afr_bg, &bg_c_afr_bg_end},
-    {0x64a59324946a2634ULL, "c_ame_bg", &bg_c_ame_bg, &bg_c_ame_bg_end},
-    {0xd4dc2ee2968b47faULL, "c_asia_bg", &bg_c_asia_bg, &bg_c_asia_bg_end},
-    {0x8584f8739127b5d1ULL, "c_euro_bg", &bg_c_euro_bg, &bg_c_euro_bg_end},
-    {0xc0801803619beabcULL, "c_inter_bg", &bg_c_inter_bg, &bg_c_inter_bg_end},
-    {0x4f6f4ae818098e74ULL, "c_konami_bg", &bg_c_konami_bg, &bg_c_konami_bg_end},
-    {0x165511aaceaa5763ULL, "c_reebok_bg", &bg_c_reebok_bg, &bg_c_reebok_bg_end},
-    {0x41cdfeb27584a951ULL, "l_eng_bg", &bg_l_eng_bg, &bg_l_eng_bg_end},
-    {0x49852a0bb7032605ULL, "l_fra_bg", &bg_l_fra_bg, &bg_l_fra_bg_end},
-    {0x5fe32b61a3a47d43ULL, "l_hol_bg", &bg_l_hol_bg, &bg_l_hol_bg_end},
-    {0x3e21b24bfefdab3eULL, "l_inter_bg", &bg_l_inter_bg, &bg_l_inter_bg_end},
-    {0x5c8ece1bab3065aaULL, "l_ita_bg", &bg_l_ita_bg, &bg_l_ita_bg_end},
-    {0x724f1b0193eb7046ULL, "l_spa_bg", &bg_l_spa_bg, &bg_l_spa_bg_end},
-    {0xee2172ba416a0d09ULL, "ml_break_bg", &bg_ml_break_bg, &bg_ml_break_bg_end},
-    {0x9d95bf3ad747010cULL, "ml_d1_cup_bg", &bg_ml_d1_cup_bg, &bg_ml_d1_cup_bg_end},
-    {0xbc0d32f40dfade6aULL, "ml_d1_league_bg", &bg_ml_d1_league_bg, &bg_ml_d1_league_bg_end},
-    {0xefe6a023ee0496f7ULL, "ml_d2_cup_bg", &bg_ml_d2_cup_bg, &bg_ml_d2_cup_bg_end},
-    {0x2e34d4631a331e8cULL, "ml_d2_league_bg", &bg_ml_d2_league_bg, &bg_ml_d2_league_bg_end},
-    {0xc519cc342b5a1ca5ULL, "ml_off_bg", &bg_ml_off_bg, &bg_ml_off_bg_end},
-    {0xb72fdf4930cfe77fULL, "ml_wecs_bg", &bg_ml_wecs_bg, &bg_ml_wecs_bg_end},
-    {0x8f75e25f7aa76529ULL, "ml_wemc_bg", &bg_ml_wemc_bg, &bg_ml_wemc_bg_end},
-    {0x33564de56762c5feULL, "ts_match_bg", &bg_ts_match_bg, &bg_ts_match_bg_end},
-    {0xd1730947e19cbb18ULL, "mo_sub_bg", &bg_mo_sub_bg, &bg_mo_sub_bg_end},
-    {0x8071a9ea26a50dd8ULL, "bg_exhibition_player", &bg_bg_exhibition_player, &bg_bg_exhibition_player_end},
-    {0xbc57e904900ee946ULL, "edit_bg", &bg_edit_bg, &bg_edit_bg_end}
+ * hd_backgrounds.py). bg_*_1080.jpg: the same at 1920x1248, taken for a canvas up to 1920x1200 (2026-12-29: quicker to load, 10 MB
+ * instead of 17; by width too, 2560x1080 needs the large one). Not on screens near 4:3 or with
+ * StretchBackgrounds 0; [Assets] HighResolutionMenuAssets. Gen -200 - index */
+static const struct { unsigned long long h; const char *n; const BYTE **p, **e, **ps, **es; } bg_sheet[] = {
+    {0x3c739ce2464c0194ULL, "c_afr_bg", &bg_c_afr_bg, &bg_c_afr_bg_end, &bg_c_afr_bg_s, &bg_c_afr_bg_s_end},
+    {0x64a59324946a2634ULL, "c_ame_bg", &bg_c_ame_bg, &bg_c_ame_bg_end, &bg_c_ame_bg_s, &bg_c_ame_bg_s_end},
+    {0xd4dc2ee2968b47faULL, "c_asia_bg", &bg_c_asia_bg, &bg_c_asia_bg_end, &bg_c_asia_bg_s, &bg_c_asia_bg_s_end},
+    {0x8584f8739127b5d1ULL, "c_euro_bg", &bg_c_euro_bg, &bg_c_euro_bg_end, &bg_c_euro_bg_s, &bg_c_euro_bg_s_end},
+    {0xc0801803619beabcULL, "c_inter_bg", &bg_c_inter_bg, &bg_c_inter_bg_end, &bg_c_inter_bg_s, &bg_c_inter_bg_s_end},
+    {0x4f6f4ae818098e74ULL, "c_konami_bg", &bg_c_konami_bg, &bg_c_konami_bg_end, &bg_c_konami_bg_s, &bg_c_konami_bg_s_end},
+    {0x165511aaceaa5763ULL, "c_reebok_bg", &bg_c_reebok_bg, &bg_c_reebok_bg_end, &bg_c_reebok_bg_s, &bg_c_reebok_bg_s_end},
+    {0x41cdfeb27584a951ULL, "l_eng_bg", &bg_l_eng_bg, &bg_l_eng_bg_end, &bg_l_eng_bg_s, &bg_l_eng_bg_s_end},
+    {0x49852a0bb7032605ULL, "l_fra_bg", &bg_l_fra_bg, &bg_l_fra_bg_end, &bg_l_fra_bg_s, &bg_l_fra_bg_s_end},
+    {0x5fe32b61a3a47d43ULL, "l_hol_bg", &bg_l_hol_bg, &bg_l_hol_bg_end, &bg_l_hol_bg_s, &bg_l_hol_bg_s_end},
+    {0x3e21b24bfefdab3eULL, "l_inter_bg", &bg_l_inter_bg, &bg_l_inter_bg_end, &bg_l_inter_bg_s, &bg_l_inter_bg_s_end},
+    {0x5c8ece1bab3065aaULL, "l_ita_bg", &bg_l_ita_bg, &bg_l_ita_bg_end, &bg_l_ita_bg_s, &bg_l_ita_bg_s_end},
+    {0x724f1b0193eb7046ULL, "l_spa_bg", &bg_l_spa_bg, &bg_l_spa_bg_end, &bg_l_spa_bg_s, &bg_l_spa_bg_s_end},
+    {0xee2172ba416a0d09ULL, "ml_break_bg", &bg_ml_break_bg, &bg_ml_break_bg_end, &bg_ml_break_bg_s, &bg_ml_break_bg_s_end},
+    {0x9d95bf3ad747010cULL, "ml_d1_cup_bg", &bg_ml_d1_cup_bg, &bg_ml_d1_cup_bg_end, &bg_ml_d1_cup_bg_s, &bg_ml_d1_cup_bg_s_end},
+    {0xbc0d32f40dfade6aULL, "ml_d1_league_bg", &bg_ml_d1_league_bg, &bg_ml_d1_league_bg_end, &bg_ml_d1_league_bg_s, &bg_ml_d1_league_bg_s_end},
+    {0xefe6a023ee0496f7ULL, "ml_d2_cup_bg", &bg_ml_d2_cup_bg, &bg_ml_d2_cup_bg_end, &bg_ml_d2_cup_bg_s, &bg_ml_d2_cup_bg_s_end},
+    {0x2e34d4631a331e8cULL, "ml_d2_league_bg", &bg_ml_d2_league_bg, &bg_ml_d2_league_bg_end, &bg_ml_d2_league_bg_s, &bg_ml_d2_league_bg_s_end},
+    {0xc519cc342b5a1ca5ULL, "ml_off_bg", &bg_ml_off_bg, &bg_ml_off_bg_end, &bg_ml_off_bg_s, &bg_ml_off_bg_s_end},
+    {0xb72fdf4930cfe77fULL, "ml_wecs_bg", &bg_ml_wecs_bg, &bg_ml_wecs_bg_end, &bg_ml_wecs_bg_s, &bg_ml_wecs_bg_s_end},
+    {0x8f75e25f7aa76529ULL, "ml_wemc_bg", &bg_ml_wemc_bg, &bg_ml_wemc_bg_end, &bg_ml_wemc_bg_s, &bg_ml_wemc_bg_s_end},
+    {0x33564de56762c5feULL, "ts_match_bg", &bg_ts_match_bg, &bg_ts_match_bg_end, &bg_ts_match_bg_s, &bg_ts_match_bg_s_end},
+    {0xd1730947e19cbb18ULL, "mo_sub_bg", &bg_mo_sub_bg, &bg_mo_sub_bg_end, &bg_mo_sub_bg_s, &bg_mo_sub_bg_s_end},
+    {0x8071a9ea26a50dd8ULL, "bg_exhibition_player", &bg_bg_exhibition_player, &bg_bg_exhibition_player_end, &bg_bg_exhibition_player_s, &bg_bg_exhibition_player_s_end},
+    {0xbc57e904900ee946ULL, "edit_bg", &bg_edit_bg, &bg_edit_bg_end, &bg_edit_bg_s, &bg_edit_bg_s_end}
 };
 #define BG_N ((int)(sizeof bg_sheet / sizeof *bg_sheet))
-static unsigned bg_used[BG_N];           /* the frame each was last bound: one decoded is 17 MB, those not in use are let go */
+static unsigned bg_used[BG_N];           /* the frame each was last bound: one decoded is 10 or 17 MB, those not in use are let go */
 /* main menu sheets (2026-12-23), gen -10 - kind: 0 the background with the player painted in, 1 the player alone, 2 the
  * swirls, 3 logo + mode names, 4 cursor ball + selection bar, 5 / 6 the submenus' backgrounds.
  * NikoLiberty4 2026-12-23: player not stretched. The game's picture was made for 4:3; shown instead: widescreen6_assets/mainmenu_bg_*.jpg
  * (tools/hd_mainmenu.py), the picture at its shape on the right, its streaks continued to the left; the player and
- * swirl pieces drawn over it move with it, logo and names go to the left HUD margin (mm_uv). [Assets] HighRes 0: as before */
+ * swirl pieces drawn over it move with it, logo and names go to the left HUD margin (mm_uv). [Assets] HighResolutionMenuAssets 0: the
+ * game's own picture, stretched; logo and names at the margin all the same (2026-12-29) */
 #define MM_SHEETS 7
 static const struct { unsigned long long h; UINT w, h2; } mm_sheet[MM_SHEETS] = {
     {0x982dbf37eaab2566ULL, 512, 512}, {0x08de9617a60ccca9ULL, 512, 512}, {0x10cf75f6aaab993eULL, 512, 512},
@@ -8347,9 +8778,10 @@ static void hd_unlock(IDirect3DTexture8 *t)
     int *m;
     hud_forget(t);                  /* the game wrote this texture again: check it anew */
     ui_forget(t);
-    if ((!opt.hd_tex && !opt.hd_dump && !opt.sharp_font && !opt.sharp_badges && !opt.sharp_icons && opt.reebok && opt.load_bars) || !hd_pbits || !hd_ok(t, &sd) ||
+    if ((!opt.hd_tex && !opt.hd_dump && !opt.sharp_font && !opt.sharp_badges && !opt.sharp_icons && opt.reebok && opt.load_bars && g_k >= 1.0f) || !hd_pbits || !hd_ok(t, &sd) ||
         !(m = hm_slot(t, 1))) return;
     *m = hd_ident(hd_pbits, hd_ppitch, sd.Width, sd.Height);
+    if (*m >= 0) hd_ahead(&hd[*m]);
 }
 static void fc_font_make(int px);
 /* the pixels of a PNG inside the DLL, w x h exactly (free() them) */
@@ -8532,44 +8964,6 @@ static IDirect3DBaseTexture8 *hd_words(IDirect3DDevice8 *d, HDTEX *e)
     free(buf);
     return (IDirect3DBaseTexture8 *)e->hi;
 }
-/* a built-in replacement: a PNG inside the DLL, loaded once (GDI+ from memory) */
-static IDirect3DBaseTexture8 *hd_builtin(IDirect3DDevice8 *d, HDTEX *e, const BYTE *png, UINT len)
-{
-    static IStream *(WINAPI *memstream)(const BYTE *, UINT);
-    static int (WINAPI *fromstream)(IStream *, void **);
-    IStream *st;
-    void *bmp = NULL;
-    UINT w = 0, h = 0, y;
-    if (e->st) return e->st > 0 ? (IDirect3DBaseTexture8 *)e->hi : NULL;
-    e->st = -1;
-    if (!png || !len || !gp_init()) return NULL;     /* no assets DLL: the game's own picture */
-    if (!memstream) memstream = (void *)GetProcAddress(LoadLibraryA("shlwapi.dll"), "SHCreateMemStream");
-    if (!fromstream) fromstream = (void *)GetProcAddress(gp_dll, "GdipCreateBitmapFromStream");
-    if (!memstream || !fromstream || !(st = memstream(png, len))) return NULL;
-    if (fromstream(st, &bmp) == 0) {
-        GPBD bd;
-        GPRECT rc;
-        gp_w(bmp, &w); gp_h(bmp, &h);
-        rc.x = 0; rc.y = 0; rc.w = w; rc.h = h;
-        if (w && h && w <= 4096 && h <= 4096 &&
-            SUCCEEDED(IDirect3DDevice8_CreateTexture(d, w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &e->hi))) {
-            if (gp_lock(bmp, &rc, 1, 0x26200A, &bd) == 0) {
-                D3DLOCKED_RECT lr;
-                if (SUCCEEDED(IDirect3DTexture8_LockRect(e->hi, 0, &lr, NULL, 0))) {
-                    for (y = 0; y < h; y++) memcpy((BYTE *)lr.pBits + y * lr.Pitch, (BYTE *)bd.scan0 + y * bd.stride, w * 4);
-                    IDirect3DTexture8_UnlockRect(e->hi, 0);
-                    e->st = 1;
-                }
-                gp_unlock(bmp, &bd);
-            }
-            if (e->st != 1) { IDirect3DTexture8_Release(e->hi); e->hi = NULL; }
-        }
-        gp_dispose(bmp);
-    }
-    st->lpVtbl->Release(st);
-    lg("HDTEX %s: built-in %s (%ux%u)\n", e->name, e->st == 1 ? "loaded" : "could not be loaded", w, h);
-    return e->st > 0 ? (IDirect3DBaseTexture8 *)e->hi : NULL;
-}
 /* a built-in PNG decoded to A8R8G8B8 pixels (malloc'd, w x h, rows packed); NULL on failure */
 static DWORD *gp_decode(const BYTE *png, UINT len, UINT *pw, UINT *ph)
 {
@@ -8588,7 +8982,7 @@ static DWORD *gp_decode(const BYTE *png, UINT len, UINT *pw, UINT *ph)
         GPRECT rc;
         gp_w(bmp, &w); gp_h(bmp, &h);
         rc.x = 0; rc.y = 0; rc.w = w; rc.h = h;
-        if (w && h && w <= 2048 && h <= 2048 && (out = malloc(w * h * 4))) {
+        if (w && h && w <= 4096 && h <= 4096 && (out = malloc(w * h * 4))) {
             if (gp_lock(bmp, &rc, 1, 0x26200A, &bd) == 0) {
                 for (y = 0; y < h; y++) memcpy(out + y * w, (BYTE *)bd.scan0 + y * bd.stride, w * 4);
                 gp_unlock(bmp, &bd);
@@ -8599,6 +8993,107 @@ static DWORD *gp_decode(const BYTE *png, UINT len, UINT *pw, UINT *ph)
     st->lpVtbl->Release(st);
     *pw = w; *ph = h;
     return out;
+}
+/* ---- Pictures decoded ahead (NikoLiberty4 2026-12-29: "a hitch whenever I open a menu") ------------------------------------------
+ * Decoding a background took the game's own thread 40 ms on a Mac and 115 ms on a handheld, in the frame that opens the page. The
+ * game hands the pictures of a page over well before: the main menu's first load brings those of its sub-menus too. From then on
+ * a thread of our own decodes them (ah_ask), and ah_tick makes the texture, one per frame. A picture needed before it is ready is
+ * waited for, or decoded on the spot when its turn has not come: at worst as before. */
+#define AH_N 48
+#define AH_MEM (96 << 20)               /* of pixels waiting */
+enum { AH_FREE, AH_QUEUED, AH_WORK, AH_DONE };
+static struct { volatile LONG st; const BYTE *png; UINT len, w, h; DWORD *px; HDTEX *e; int var; unsigned n; } ah[AH_N];
+static HANDLE ah_th, ah_ev;
+static volatile LONG ah_stop;
+static unsigned ah_no;
+static DWORD WINAPI ah_work(LPVOID arg)
+{
+    HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);        /* Wine's GDI+ decodes with COM objects */
+    (void)arg;
+    while (!ah_stop) {
+        int i, k = -1;
+        for (i = 0; i < AH_N; i++) if (ah[i].st == AH_QUEUED && (k < 0 || (int)(ah[i].n - ah[k].n) < 0)) k = i;
+        if (k < 0) { WaitForSingleObject(ah_ev, INFINITE); continue; }
+        if (InterlockedCompareExchange(&ah[k].st, AH_WORK, AH_QUEUED) != AH_QUEUED) continue;
+        ah[k].px = gp_decode(ah[k].png, ah[k].len, &ah[k].w, &ah[k].h);
+        InterlockedExchange(&ah[k].st, AH_DONE);
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return 0;
+}
+static void ah_ask(HDTEX *e, int var, const BYTE *png, const BYTE *end)
+{
+    int i, k = -1, mem = 0;
+    if (!png || end <= png || (e && e->st) || !gp_init()) return;
+    for (i = 0; i < AH_N; i++) {
+        if (ah[i].st == AH_FREE) { if (k < 0) k = i; continue; }
+        if (ah[i].png == png) { if (e) { ah[i].e = e; ah[i].var = var; } return; }
+        if (ah[i].st == AH_DONE && ah[i].px) mem += ah[i].w * ah[i].h * 4;
+    }
+    if (k < 0 || mem > AH_MEM) return;
+    if (!ah_th) {
+        ah_stop = 0;
+        if (!(ah_ev = CreateEventA(NULL, FALSE, FALSE, NULL))) return;
+        if (!(ah_th = CreateThread(NULL, 0, ah_work, NULL, 0, NULL))) { CloseHandle(ah_ev); ah_ev = NULL; return; }
+        SetThreadPriority(ah_th, THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    ah[k].png = png; ah[k].len = (UINT)(end - png); ah[k].px = NULL; ah[k].w = ah[k].h = 0; ah[k].e = e; ah[k].var = var; ah[k].n = ah_no++;
+    InterlockedExchange(&ah[k].st, AH_QUEUED);
+    SetEvent(ah_ev);
+}
+static int ah_take(const BYTE *png, DWORD **px, UINT *w, UINT *h)       /* 1: it was asked for and is decoded (px NULL: it failed) */
+{
+    int i;
+    for (i = 0; i < AH_N; i++) if (ah[i].st != AH_FREE && ah[i].png == png) {
+        if (InterlockedCompareExchange(&ah[i].st, AH_FREE, AH_QUEUED) == AH_QUEUED) return 0;
+        while (ah[i].st == AH_WORK) Sleep(1);
+        *px = ah[i].px; *w = ah[i].w; *h = ah[i].h;
+        ah[i].px = NULL;
+        InterlockedExchange(&ah[i].st, AH_FREE);
+        return 1;
+    }
+    return 0;
+}
+static void ah_release(void)
+{
+    int i;
+    if (ah_th) {
+        ah_stop = 1;
+        SetEvent(ah_ev);
+        WaitForSingleObject(ah_th, INFINITE);           /* at most one picture's time */
+        CloseHandle(ah_th); CloseHandle(ah_ev);
+        ah_th = ah_ev = NULL;
+    }
+    for (i = 0; i < AH_N; i++) { free(ah[i].px); memset(&ah[i], 0, sizeof ah[i]); }
+}
+/* a built-in replacement: a picture of widescreen6_assets, loaded once */
+static IDirect3DBaseTexture8 *hd_builtin(IDirect3DDevice8 *d, HDTEX *e, const BYTE *png, UINT len)
+{
+    DWORD *px = NULL;
+    UINT w = 0, h = 0, y;
+    int ahead;
+    LARGE_INTEGER t0, t1, fq;
+    if (e->st) return e->st > 0 ? (IDirect3DBaseTexture8 *)e->hi : NULL;
+    e->st = -1;
+    if (!png || !len || !gp_init()) return NULL;     /* no assets: the game's own picture */
+    QueryPerformanceCounter(&t0);
+    if (!(ahead = ah_take(png, &px, &w, &h))) px = gp_decode(png, len, &w, &h);
+    if (px) {
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(IDirect3DDevice8_CreateTexture(d, w, h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &e->hi))) {
+            if (SUCCEEDED(IDirect3DTexture8_LockRect(e->hi, 0, &lr, NULL, 0))) {
+                for (y = 0; y < h; y++) memcpy((BYTE *)lr.pBits + y * lr.Pitch, px + y * w, w * 4);
+                IDirect3DTexture8_UnlockRect(e->hi, 0);
+                e->st = 1;
+            }
+            if (e->st != 1) { IDirect3DTexture8_Release(e->hi); e->hi = NULL; }
+        } else e->hi = NULL;
+        free(px);
+    }
+    QueryPerformanceCounter(&t1); QueryPerformanceFrequency(&fq);
+    lg("HDTEX %s: built-in %s (%ux%u) frame %u, %.1f ms%s\n", e->name, e->st == 1 ? "loaded" : "could not be loaded", w, h, frame_no,
+       (t1.QuadPart - t0.QuadPart) * 1000.0 / fq.QuadPart, ahead ? ", decoded ahead" : "");
+    return e->st > 0 ? (IDirect3DBaseTexture8 *)e->hi : NULL;
 }
 /* ---- NikoLiberty4's 2x HUD atlas (2026-12-20) -------------------------------------------------------------------------
  * widescreen6_assets/hud_2x.png: NikoLiberty4's redraw of the 256x256 HUD atlas (replay icons, R1/L1 boxes, radar pitches, cursor numbers,
@@ -8657,7 +9152,7 @@ static int st_on(const BYTE *src, int pitch)
         if (*(const DWORD *)(src + y * pitch + x * 4) != hu_ref[y * 256 + x]) return 0;
     return 1;
 }
-#define HUD_BIG (*(int *)0x00F83FE4 > 1200)     /* the 4096x2048 game picture */
+#define HUD_BIG (*(int *)0x00F83FE4 > 1200)     /* a game picture of over 1200 lines (gpic_tick) */
 static DWORD st_at(int x, int y)
 {
     DWORD c = st_pix[y * 204 + x], a, b, v;
@@ -8783,11 +9278,58 @@ static void hd_recheck(IDirect3DDevice8 *d)
     if (said < 40) { said++; lg("HDTEX %s: texture %p is another picture now, its own is drawn (3D)\n", hd[was].name, (void *)t); }
     o_SetTexture(d, 0, fc_swap(d, cur_tex));
 }
+/* the picture hd_swap will want for this sheet of the game, asked for as soon as the game has it (the big ones; choices as there) */
+static void hd_ahead(HDTEX *e)
+{
+    int four = *(int *)0x00F83FE4 > 1200, var = four ? 4 : 2, j;
+    if (e->st || opt.hd_tex) return;
+    if (e->gen <= -200) {
+        j = -200 - e->gen;
+        if (!opt.highres || !opt.backgrounds || g_k > 0.87f) return;
+        if (RT_W > 1920 || four || !*bg_sheet[j].ps) ah_ask(e, 4, *bg_sheet[j].p, *bg_sheet[j].e);
+        else ah_ask(e, 2, *bg_sheet[j].ps, *bg_sheet[j].es);
+    } else if (e->gen <= -100) {
+        j = -100 - e->gen;
+        if (!opt.sharp_icons) return;
+        if (four) ah_ask(e, var, *ms_sheet[j].p4, *ms_sheet[j].e4); else ah_ask(e, var, *ms_sheet[j].p2, *ms_sheet[j].e2);
+    } else if (e->gen == -10) {
+        if (!opt.highres) return;
+        if (four) ah_ask(e, var, mmb_jpg, mmb_jpg_end); else ah_ask(e, var, mmb2_jpg, mmb2_jpg_end);
+    } else if (e->gen == -13 && opt.sharp_icons) {
+        if (e->h == mm_sheet[3].h) { if (four) ah_ask(e, var, ms4_topmenu_logo, ms4_topmenu_logo_end); else ah_ask(e, var, ms2_topmenu_logo, ms2_topmenu_logo_end); }
+        else if (e->h == MM_NAMES_ES) { if (four) ah_ask(e, var, ms4_topmenu_logo_es, ms4_topmenu_logo_es_end); else ah_ask(e, var, ms2_topmenu_logo_es, ms2_topmenu_logo_es_end); }
+    }
+}
+static void ah_tick(IDirect3DDevice8 *d)        /* once a frame */
+{
+    static int title;
+    DWORD top = *(DWORD *)0x03BECC60;
+    int i, four = *(int *)0x00F83FE4 > 1200;
+    if (top == 2 && !title && opt.highres && !opt.hd_tex && RT_W >= 640) {      /* the start screen's come too late: from the logo pages on */
+        title = 1;
+        ah_ask(NULL, 0, four ? ttb_jpg : ttb2_jpg, four ? ttb_jpg_end : ttb2_jpg_end);
+        ah_ask(NULL, 0, four ? ttp_png : ttp2_png, four ? ttp_png_end : ttp2_png_end);
+    }
+    for (i = 0; i < AH_N; i++) {
+        HDTEX *e = ah[i].e;
+        if (ah[i].st != AH_DONE) continue;
+        if (e && !e->st) {
+            if (e->gen <= -200) bg_used[-200 - e->gen] = frame_no;
+            e->var = ah[i].var;                 /* another size by now: hd_swap sees it and loads that one */
+            hd_builtin(d, e, ah[i].png, ah[i].len);
+            return;
+        }
+        if (e || top == 8) {                    /* loaded otherwise, or the start screen is long gone */
+            free(ah[i].px); ah[i].px = NULL;
+            InterlockedExchange(&ah[i].st, AH_FREE);
+        }
+    }
+}
 static IDirect3DBaseTexture8 *hd_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8 *tex)
 {
     HDTEX *e;
     int *m;
-    if ((!opt.hd_tex && !opt.hd_dump && !opt.sharp_font && !opt.sharp_badges && !opt.sharp_icons && opt.reebok && opt.load_bars) || !tex) return NULL;
+    if ((!opt.hd_tex && !opt.hd_dump && !opt.sharp_font && !opt.sharp_badges && !opt.sharp_icons && opt.reebok && opt.load_bars && g_k >= 1.0f) || !tex) return NULL;
     if (!(m = hm_slot(tex, 0)) || *m == -2) {   /* first use of a texture not seen at an upload, or perhaps written since: read it */
         IDirect3DTexture8 *t = (IDirect3DTexture8 *)tex;
         D3DSURFACE_DESC sd;
@@ -8815,12 +9357,23 @@ static IDirect3DBaseTexture8 *hd_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8
         mm_kind = 5;                            /* a full-screen background, not the main menu's (mm_uv) */
         if (!opt.highres || !opt.backgrounds || g_k > 0.87f) return NULL;
         bg_used[j] = frame_no;
-        if (!e->st) for (i = 0; i < hd_n; i++)
-            if (hd[i].gen <= -200 && hd[i].hi && frame_no - bg_used[-200 - hd[i].gen] > 120) {
-                IDirect3DTexture8_Release(hd[i].hi);
-                hd[i].hi = NULL; hd[i].st = 0;
+        {   /* the smaller one, if it is there; loaded again when the canvas changes to the other size */
+            int large = RT_W > 1920 || *(int *)0x00F83FE4 > 1200 || !*bg_sheet[j].ps;
+            if (e->st && e->var != (large ? 4 : 2)) { if (e->hi) IDirect3DTexture8_Release(e->hi); e->hi = NULL; e->st = 0; }
+            if (!e->st) e->var = large ? 4 : 2;
+        }
+        if (!e->st) for (;;) {                  /* a new one: the four last used stay (back to a page seen before without loading) */
+            int n = 0, o = -1;
+            for (i = 0; i < hd_n; i++) if (hd[i].gen <= -200 && hd[i].hi) {
+                n++;
+                if (frame_no - bg_used[-200 - hd[i].gen] > 120 && (o < 0 || (int)(bg_used[-200 - hd[i].gen] - bg_used[-200 - hd[o].gen]) < 0)) o = i;
             }
-        return hd_builtin(d, e, *bg_sheet[j].p, (UINT)(*bg_sheet[j].e - *bg_sheet[j].p));
+            if (n < 4 || o < 0) break;
+            IDirect3DTexture8_Release(hd[o].hi);
+            hd[o].hi = NULL; hd[o].st = 0;
+        }
+        return e->var == 4 ? hd_builtin(d, e, *bg_sheet[j].p, (UINT)(*bg_sheet[j].e - *bg_sheet[j].p))
+                           : hd_builtin(d, e, *bg_sheet[j].ps, (UINT)(*bg_sheet[j].es - *bg_sheet[j].ps));
     }
     if (e->gen <= -10 && e->gen > -100) {
         mm_kind = -10 - e->gen;
@@ -9404,9 +9957,10 @@ make:
 static IDirect3DBaseTexture8 *hud_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8 *tex)
 {
     int i, f = -1;
-    char key[96];
+    static char key[96];
+    static unsigned key_fr = ~0u;
     if (sb_mod > 0 || (!opt.sharp_font && !opt.no_period && !opt.sharp_icons) || !tex) return NULL;
-    sprintf(key, "%s %d %d %d %d %d %d %d %d %d", opt.font_name, opt.font_weight, opt.font_width, opt.font_res, opt.sharp_font, opt.no_period,
+    if (key_fr != frame_no) key_fr = frame_no, sprintf(key, "%s %d %d %d %d %d %d %d %d %d", opt.font_name, opt.font_weight, opt.font_width, opt.font_res, opt.sharp_font, opt.no_period,
             opt.sharp_icons, opt.modern, HUD_BIG, lg_cur() == LG_ES);
     for (i = 0; i < 16; i++) {
         if (hud_t[i].t == tex) break;
@@ -10086,7 +10640,7 @@ static int pn_inkbox(const void *data, float *a, float *b)      /* the letters' 
     if (u1 <= u0 || x1 <= x0 || !cur_tex) return 0;
     if ((x0 + x1) * 0.5f > RT_W * 0.5f) bar = 1;
     if (m[bar].tex != cur_tex || m[bar].who != *(DWORD *)(0x010D28C0 + bar * 0x54) + (*(DWORD *)(0x010D28C4 + bar * 0x54) << 8) || frame_no - m[bar].f > 15) {
-        if (opt.sharp_font) for (i = 0; i < fc_n; i++) if (fc_has(&fc[i], cur_tex) && fc[i].buf) {
+        if (opt.sharp_font) for (i = 0; i < fc_n; i++) if (fc_has(&fc[i], cur_tex) && (fc_flush(&fc[i]), fc[i].buf)) {
             W = fc[i].w * FS; H = fc[i].h * FS; px = (const BYTE *)fc[i].buf; pitch = W * 4;
             break;
         }
@@ -10532,7 +11086,7 @@ static IDirect3DTexture8 *st_make(IDirect3DDevice8 *d, int H)
     for (i = 0; i < 4; i++) {
         int k = st_ix[i];
         FPLACE g;
-        const XBICON *e = xb_on == IC_KEY ? (kb_set[k].code ? &kb_set[k] : &xb_sets[0][k]) : &xb_sets[xb_on - IC_XBOX][k];
+        const XBICON *e = xb_on == IC_KEY ? (kb_set[k].code ? &kb_set[k] : &xb_sets[0][k]) : &xb_sets[XB_IX(xb_on)][k];
         memset(&g, 0, sizeof g);
         g.x0 = (WORD)(i * CW); g.x1 = (WORD)((i + 1) * CW);
         g.y0 = (WORD)((H - bh) / 2); g.y1 = (WORD)(g.y0 + bh);
@@ -10717,7 +11271,7 @@ static void rb_release(void)
 static int rb_make(IDirect3DDevice8 *d, int k, int w, int h)   /* slot of button k (xb_sets index) at w x h px, -1 none */
 {
     static FCACHE c;
-    const XBICON *e = xb_on == IC_KEY ? (kb_set[k].code ? &kb_set[k] : &xb_sets[0][k]) : &xb_sets[xb_on - IC_XBOX][k];
+    const XBICON *e = xb_on == IC_KEY ? (kb_set[k].code ? &kb_set[k] : &xb_sets[0][k]) : &xb_sets[XB_IX(xb_on)][k];
     D3DLOCKED_RECT lr;
     DWORD *buf;
     FPLACE g;
@@ -11494,6 +12048,11 @@ static int pad_icons(BYTE *w)
 /* the icon set to show: ButtonIcons, or for Auto the pad in use (an XInput pad the game uses, else a Sony / Nintendo
  * pad that is connected, else the game's own icons); on a change the icons are drawn again */
 static void xb_lo_changed(void);
+static void xb_again(void)              /* the button icons once more; the letters beside them in the same sheets stay */
+{
+    int k, j;
+    for (k = 0; k < fc_n; k++) if (fc[k].xb) for (j = 0; j < fc[k].np; j++) if (xb_find(&fc[k], &fc[k].pl[j], 0)) fc_draw(&fc[k], &fc[k].pl[j]);
+}
 static void xb_tick(void)
 {
     static unsigned fr = ~0u;
@@ -11511,21 +12070,21 @@ static void xb_tick(void)
         lo = !opt.highres;
     }
     if (opt.button_icons == IC_AUTO && (brands < 0 || frame_no % 120 == 7)) brands = pad_brands();
-    if (opt.button_icons != IC_AUTO) on = opt.button_icons == IC_PS2 ? 0 : opt.button_icons;
+    if (opt.button_icons != IC_AUTO) on = opt.button_icons != IC_PS3 ? opt.button_icons : opt.highres ? IC_DS3 : 0;
     else if (kb_used_fr && (!pad_used_fr || (int)(kb_used_fr - pad_used_fr) > 0)) on = IC_KEY;   /* used last */
     else if (pad_used_fr) on = pad_icons(pad_used_w);
     else on = opt.xinput && xi_n > 0 ? IC_XBOX : brands > 0 && (brands & 1) ? (brands & 4 ? IC_PS4 : IC_PS) : brands > 0 && (brands & 2) ? IC_SWITCH : IC_KEY;
     if (on == IC_KEY && kb_build() && on == xb_on) {   /* a key binding changed: draw the caps again */
-        for (k = 0; k < fc_n; k++) if (fc[k].xb) for (j = 0; j < fc[k].np; j++) fc_draw(&fc[k], &fc[k].pl[j]);
+        xb_again();
         return;
     }
     {   /* XboxMenuBack switched (ini reload): the Xbox icons again */
         static int mb = -1;
         int now = opt.xinput ? opt.menu_back + 4 * (xi_n > 0) + 8 * ms_play() : 0;
-        if (mb >= 0 && now != mb && on >= IC_XBOX && on <= IC_PS4 && on == xb_on) {
+        if (mb >= 0 && now != mb && on >= IC_XBOX && on != IC_KEY && on == xb_on) {
             lg("BUTTON ICONS menu swap %s (top %u paused %d)\n", now & 8 ? "off: play" : "on", *(DWORD *)0x03BECC60, GAME_PAUSED ? 1 : 0);
             mb = now;
-            for (k = 0; k < fc_n; k++) if (fc[k].xb) for (j = 0; j < fc[k].np; j++) fc_draw(&fc[k], &fc[k].pl[j]);
+            xb_again();
             return;
         }
         mb = now;
@@ -11534,7 +12093,7 @@ static void xb_tick(void)
     xb_on = on;
     lg("BUTTON ICONS %s (ButtonIcons %s, XInput pads in use %d, Sony/Nintendo pads %d)\n", on ? ic_names[on] : "the game's",
        ic_names[opt.button_icons], xi_n, brands);
-    for (k = 0; k < fc_n; k++) if (fc[k].xb) for (j = 0; j < fc[k].np; j++) fc_draw(&fc[k], &fc[k].pl[j]);
+    xb_again();
 }
 /* a texture the game draws into (its scene / menu picture, the final 2048x1024 one): never replaced. The font, HUD and
  * HD texture tables know the game's textures by address, and after a device reset (Resolution changed) a new render
@@ -11593,13 +12152,16 @@ static IDirect3DBaseTexture8 *fc_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8
     xb_tick();
     if (!tex || (!opt.sharp_font && !xb_on)) return tex;
     for (i = 0; i < fc_n; i++) if (fc_has(&fc[i], tex)) { c = &fc[i]; break; }
-    if (!c || (!opt.sharp_font && !c->xb)) return tex;
+    if (!c) return tex;
+    fc_flush(c);
+    if (!opt.sharp_font && !c->xb) return tex;
     c->used = ++fc_tick;
     if (c->stale) {                     /* taken from the previous core (fc_hand_in): its glyphs drawn now */
         int j;
         c->stale = 0;
         if (c->str) str_redraw(c);
         else for (j = 0; j < c->np; j++) fc_draw(c, &c->pl[j]);
+        fc_flush(c);
     }
     if (!fc_font_size) { fc_font_size = opt.font_size; fc_font_fit = opt.font_fit; fc_wt_drawn = opt.font_weight; }
     if (opt.font_res_auto) {            /* Auto: follows the render size (a resolution change redraws the letters) */
@@ -11626,23 +12188,26 @@ static IDirect3DBaseTexture8 *fc_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8
         for (k = 0; k < fc_n; k++)
             if (fc[k].str) str_redraw(&fc[k]);
             else for (j = 0; j < fc[k].np; j++) fc_draw(&fc[k], &fc[k].pl[j]);
+        fc_flush(c);
     }
     if (!c->hi && FAILED(IDirect3DDevice8_CreateTexture(d, c->w * FS, c->h * FS, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &c->hi)))
         c->hi = NULL;
-    if (!c->hi) return tex;
+    if (!c->hi || !c->buf) return tex;
     if (c->dirty) {
         D3DLOCKED_RECT lr;
         UINT y;
+        LONGLONG pt = pf_t();
         if (SUCCEEDED(IDirect3DTexture8_LockRect(c->hi, 0, &lr, NULL, 0))) {
             for (y = 0; y < c->h * FS; y++) memcpy((BYTE *)lr.pBits + y * lr.Pitch, c->buf + y * c->w * FS, c->w * FS * 4);
             IDirect3DTexture8_UnlockRect(c->hi, 0);
         }
+        pf_add(3, pt);
         c->dirty = 0;
     }
     fc_bound = 1;
     return (IDirect3DBaseTexture8 *)c->hi;
 }
-static int fc_want(void) { return opt.sharp_font || opt.hd_tex || opt.hd_dump || opt.button_icons != IC_PS2; }
+static int fc_want(void) { return opt.sharp_font || opt.hd_tex || opt.hd_dump || ic_drawn(); }
 static void fs_restore(void);
 /* [Debug] TexDump: also save the 4x glyph caches as shots\font_<n>.bmp (32-bit with alpha) */
 static void fc_dump(void)
@@ -11653,6 +12218,8 @@ static void fc_dump(void)
         FILE *f;
         BYTE hdr[54] = {'B', 'M'};
         UINT W = fc[i].w * FS, H = fc[i].h * FS;
+        fc_flush(&fc[i]);
+        if (!fc[i].buf) continue;
         GetModuleFileNameA(NULL, path, MAX_PATH);
         p = strrchr(path, '\\');
         strcpy(p ? p + 1 : path, "shots");
@@ -11672,7 +12239,7 @@ static void fc_dump(void)
  * and the text on screen kept the game's font. The old core leaves its caches (placements, the game's textures) in
  * a process heap block named by an environment variable; the new core takes them and draws them again at first
  * use. Only between builds with the same FCACHE layout (FC_LAYOUT, sizes) */
-#define FC_LAYOUT 2                     /* 2: + the spacing fonts (fs_apply again, same order: FPLACE.font indexes them) */
+#define FC_LAYOUT 3                     /* 2: + the spacing fonts (fs_apply again, same order: FPLACE.font indexes them) */
 #define FC_HANDOFF "WS6_FONT_CACHES"
 typedef struct { DWORD magic, layout, szc, szp, n; } FCHAND1;
 typedef struct { DWORD magic, layout, szc, szp, n, nf; BYTE *D[8]; int rows[8], parg[8]; } FCHAND;
@@ -11713,7 +12280,7 @@ static void fc_hand_in(void)
     if (!GetEnvironmentVariableA(FC_HANDOFF, t, sizeof t)) return;
     SetEnvironmentVariableA(FC_HANDOFF, NULL);
     if (sscanf(t, "%p", (void **)&h) != 1 || !h || IsBadReadPtr(h, sizeof(FCHAND1))) return;
-    if (h->magic == 0x46433657 && (h->layout == FC_LAYOUT || h->layout == 1) && h->szc == sizeof(FCACHE) &&
+    if (h->magic == 0x46433657 && (h->layout == FC_LAYOUT || h->layout == 1 || h->layout == 2) && h->szc == sizeof(FCACHE) &&
         h->szp == sizeof(FPLACE) && h->n <= FC_MAX &&
         !IsBadReadPtr(h, (h->layout == 1 ? sizeof(FCHAND1) : sizeof *h) + h->n * sizeof(FCACHE))) {
         v = h->layout == 1 ? (FCACHE *)((FCHAND1 *)h + 1) : (FCACHE *)(h + 1);
@@ -11767,9 +12334,11 @@ static void fc_release(void)
         free(fc[i].buf);
     }
     fc_n = 0;
-    if (fc_font) DeleteObject(fc_font);
-    if (fc_bmp) DeleteObject(fc_bmp);
     if (fc_dc) DeleteDC(fc_dc);
+    if (fc_bmp) DeleteObject(fc_bmp);
+    for (i = 0; i < FPOOL_N; i++) if (fpool[i].f) DeleteObject(fpool[i].f);
+    memset(fpool, 0, sizeof fpool); fcur = NULL;
+    bk_clear();
     fc_font = NULL; fc_bmp = NULL; fc_dc = NULL;
     if (xb_bmp) DeleteObject(xb_bmp);
     if (xb_dc) DeleteDC(xb_dc);
@@ -12656,7 +13225,7 @@ static void tc_frame_check(void)
         if (g_logf) fflush(g_logf);
     }
     if (frame_no % 30 == 0 || tc_force) {
-        int v = GetPrivateProfileIntA("Debug", "TexDump", 0, ini_path);
+        int v = ini_int("Debug", "TexDump", 0, ini_path);
         tc_force = 0;
         if (last >= 0 && (v != last || (v >= 100 && frame_no - tc_frame >= (unsigned)v))) {   /* >= 100: again every v frames (debug) */
             tc_frame = frame_no;
@@ -12676,7 +13245,7 @@ static void tc_frame_check(void)
         if (key != top_was) { top_was = key; since = frame_no; }
         for (k = 0; k < nseen && seen[k] != key; k++) ;
         if (frame_no - since == 40 && k == nseen && nseen < 64 && !tc_n &&
-            GetPrivateProfileIntA("Debug", "LoadDump", 0, ini_path)) {
+            ini_int("Debug", "LoadDump", 0, ini_path)) {
             seen[nseen++] = key;
             tc_frame = frame_no;
             shot_pending = 1;
@@ -14421,7 +14990,7 @@ static float mm_right(void)
     float t = ((4.0f / 3.0f) / g_k - 4.0f / 3.0f) / (16.0f / 9.0f - 4.0f / 3.0f) / 0.69f;       /* 16:10: 243, the hands just fit */
     return !opt.backgrounds || t < 0 ? 0 : MM_MR * (t > 1 ? 1 : t);
 }
-static int mm_active(void) { return mm_wfr != ~0u && frame_no - mm_wfr <= 90; }     /* main menu up in its wide version (or fading out) */
+static int mm_active(void) { return mm_wfr != ~0u && frame_no - mm_wfr <= 90; }     /* main menu up (or fading out) */
 static void mm_uv(UINT nv, void *data, UINT stride)
 {
     UINT i;
@@ -14430,8 +14999,8 @@ static void mm_uv(UINT nv, void *data, UINT stride)
     if (mm_kind == 0) {
         float w = (opt.backgrounds ? (4.0f / 3.0f) / g_k : 4.0f / 3.0f) * 1440.0f, e = MM_PW - MM_MR + mm_right();    /* picture pixels shown, right end */
         mm_on = mm_wide;
+        mm_wfr = frame_no;                      /* logo and list move without the wide picture too (NikoLiberty4 2026-12-29) */
         if (!mm_wide) return;
-        mm_wfr = frame_no;
         if (w > e) w = e;
         float y0 = 1e9f, y1 = -1e9f, v0 = 1e9f, v1 = -1e9f, k;
         for (i = 0; i < nv; i++) {              /* the game shows v 0.0625 .. 0.9375 of its sheet */
@@ -14551,6 +15120,7 @@ static float bp_ink(const void *data, UINT stride, int *icon)
     tex_size(&tw, &th);
     *icon = c ? c->xb : th == 64;
     ink = x0;
+    if (c) fc_flush(c);
     if (c && c->buf && u1 > u0) {
         W = c->w * FS;
         for (x = (int)(u0 * W); x < (int)(u1 * W) && x < W; x++) {
@@ -15719,6 +16289,22 @@ static int menu_foot(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD 
     }
     return 0;
 }
+/* The scrolling help line ran in uneven steps (NikoLiberty4 2026-12-29). The game puts a letter's left edge (87AEB0) on a whole pixel
+ * when it is less than half a pixel past it and leaves it alone otherwise: right for text that stands still, but the line moves
+ * 3.4 px a frame (1920 wide) and came out as 3.0, 3.3, 3.7, each letter on its own. While it scrolls (3B49094, its speed), the
+ * letters of the bar keep their exact place. The call at 95E064 comes here; y is the next word of the vertex */
+float __cdecl hl_letter_x(int rx, int ry)
+{
+    if (hb_bar_fr == frame_no && *(float *)0x03B49094 > 0 && !in_match()) {
+        float h = *(int *)0x00F83FE4 / 1024.0f, y = ((float (__cdecl *)(int))0x0087AF30)(ry);
+        if (y >= 870.0f * h && y <= 936.0f * h) return ((rx & 0xFFFF) * g_k16 - g_k2048 + 256.0f) * *(int *)0x00F83FE0 / 512.0f;
+    }
+    return ((float (__cdecl *)(int))0x0087AEB0)(rx);
+}
+__attribute__((naked)) void hl_letter_stub(void)
+{
+    __asm__ volatile("pushl -4(%ebp)\n\tpushl 8(%esp)\n\tcall _hl_letter_x\n\taddl $8, %esp\n\tret\n");
+}
 static HRESULT foot_draw(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD ret, int al)   /* black, al of 255 */
 {
     static const D3DRENDERSTATETYPE rs[5] = {D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND, D3DRS_DESTBLEND, D3DRS_ALPHATESTENABLE, D3DRS_ZWRITEENABLE};
@@ -16120,6 +16706,16 @@ static HRESULT WINAPI h_DrawPrimitiveUP(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t,
             ef_skip_next = 1;           /* past the 4:3 edge now: not stretched (NikoLiberty4 2026-12-20) */
         }
     }
+    if (rbk_bound && opt.enabled && g_k < 1.0f && *(DWORD *)0x03BECC60 == 12 && RET == 0x0095AA91 && t == D3DPT_TRIANGLESTRIP && n == 2 && stride == 28) {
+        /* the see-through PES6 logo at the bottom right of the gameplay demo (the same strip, u 0.297 to 1): its visible right edge on
+         * the HUD margin (NikoLiberty4 2026-12-29) */
+        float *v = (float *)data;
+        if (v[5] > 0.27f && v[5] < 0.32f && v[12] > 0.9f && v[0] > RT_W * 0.5f) {
+            float dx = hud_edge(1) - (v[7] - (v[7] - v[0]) * 0.007f);
+            for (int k = 0; k < 4; k++) v[k * 7] += dx;
+            ef_skip_next = 1;           /* past the 4:3 edge now: not stretched */
+        }
+    }
     if (!opt.load_bars && !cur_tex && RET == 0x0095AA91 && t == D3DPT_TRIANGLESTRIP && n == 2 && stride >= 20) {
         /* [Menus] LoadingBars 0: the loading screens' black bars (NikoLiberty4 2026-12-20): two untextured quads, render target
          * y 0..89 and 935..1024 of 1024, drawn while the logo strip is on screen (it is drawn after them: the frames
@@ -16275,8 +16871,8 @@ static int pc_box(IDirect3DDevice8 *d, CONST void *data)
  * Square left of the cluster). With an icon set on (xb_on), those four are drawn from pp_tex instead: one cell per
  * button, made by xb_draw (cells 12 x 14 game px: the sprites are square on screen, xb_draw takes a px as PXA wide) */
 static IDirect3DTexture8 *pp_tex;
-static IDirect3DTexture8 *pa_tex[5];   /* pad pictures (pad_art, below), by xb_on - IC_XBOX; 4: the keyboard (NikoLiberty4 2026-12-27, tools/hd_keyboard.py) */
-static int pa_st[5];
+static IDirect3DTexture8 *pa_tex[6];   /* pad pictures (pad_art, below), by xb_on - IC_XBOX; 4: the keyboard (NikoLiberty4 2026-12-27, tools/hd_keyboard.py), 5: PS3 */
+static int pa_st[6];
 static IDirect3DDevice8 *pp_dev;
 static int pp_on = -1;
 static BYTE pp_keys[4];
@@ -16297,7 +16893,7 @@ static IDirect3DTexture8 *pp_icons(IDirect3DDevice8 *d)
     pc.w = 64; pc.h = 16; pc.buf = pbuf;
     for (i = 0; i < 4; i++) {                           /* xb_sets order: Circle, Cross, Triangle, Square */
         FPLACE g;
-        const XBICON *e = xb_on == IC_KEY ? (kb_set[i].code ? &kb_set[i] : NULL) : &xb_sets[xb_on - IC_XBOX][i];
+        const XBICON *e = xb_on == IC_KEY ? (kb_set[i].code ? &kb_set[i] : NULL) : &xb_sets[XB_IX(xb_on)][i];
         memset(&g, 0, sizeof g);
         g.x0 = (WORD)(i * 12); g.x1 = (WORD)(i * 12 + 12); g.y0 = 0; g.y1 = 14;
         xb_light = xb_on == IC_PS;                      /* on the DualSense photo: its own button look */
@@ -16315,7 +16911,7 @@ static IDirect3DTexture8 *pp_icons(IDirect3DDevice8 *d)
 static void pp_release(void)
 {
     int k;
-    for (k = 0; k < 5; k++) if (pa_tex[k]) IDirect3DTexture8_Release(pa_tex[k]);
+    for (k = 0; k < 6; k++) if (pa_tex[k]) IDirect3DTexture8_Release(pa_tex[k]);
     memset(pa_tex, 0, sizeof pa_tex);
     memset(pa_st, 0, sizeof pa_st);
     if (pp_tex) IDirect3DTexture8_Release(pp_tex);
@@ -16329,15 +16925,15 @@ static void pp_release(void)
 static IDirect3DDevice8 *pa_dev;
 static IDirect3DTexture8 *pad_art(IDirect3DDevice8 *d, int k)
 {
-    const BYTE *const src[5] = {pad_png_xbox, pad_png_ps, pad_png_sw, pad_png_ps4, pad_png_key};
-    const BYTE *const end[5] = {pad_png_xbox_end, pad_png_ps_end, pad_png_sw_end, pad_png_ps4_end, pad_png_key_end};
+    const BYTE *const src[6] = {pad_png_xbox, pad_png_ps, pad_png_sw, pad_png_ps4, pad_png_key, pad_png_ps3};
+    const BYTE *const end[6] = {pad_png_xbox_end, pad_png_ps_end, pad_png_sw_end, pad_png_ps4_end, pad_png_key_end, pad_png_ps3_end};
     static IStream *(WINAPI *memstream)(const BYTE *, UINT);
     static int (WINAPI *fromstream)(IStream *, void **);
     IStream *st;
     void *bmp = NULL;
     UINT w = 0, h = 0, y;
     if (pa_dev != d) { memset(pa_tex, 0, sizeof pa_tex); memset(pa_st, 0, sizeof pa_st); pa_dev = d; }
-    if (k < 0 || k > 4) return NULL;
+    if (k < 0 || k > 5) return NULL;
     if (pa_st[k]) return pa_st[k] > 0 ? pa_tex[k] : NULL;
     pa_st[k] = -1;
     if (!src[k] || !gp_init()) return NULL;
@@ -16409,15 +17005,16 @@ static IDirect3DTexture8 *sk_icons(IDirect3DDevice8 *d)
 {
     static FCACHE pc;
     static DWORD pbuf[SK_CELLS * 64 * 64];
-    static const XBICON mv[4][2] = {
+    static const XBICON mv[5][2] = {
         {{0, XB_STICK, XM_TEXT, L"LS", 0xFFFFFF}, {0, XB_STICK, XM_TEXT, L"RS", 0xFFFFFF}},
+        {{0, XB_STICK, XM_TEXT, L"L", 0xFFFFFF}, {0, XB_STICK, XM_TEXT, L"R", 0xFFFFFF}},
         {{0, XB_STICK, XM_TEXT, L"L", 0xFFFFFF}, {0, XB_STICK, XM_TEXT, L"R", 0xFFFFFF}},
         {{0, XB_STICK, XM_TEXT, L"L", 0xFFFFFF}, {0, XB_STICK, XM_TEXT, L"R", 0xFFFFFF}},
         {{0, XB_STICK, XM_TEXT, L"L", 0xFFFFFF}, {0, XB_STICK, XM_TEXT, L"R", 0xFFFFFF}}};
     D3DLOCKED_RECT lr;
-    int i, y, k = xb_on - IC_XBOX;
+    int i, y, k = XB_IX(xb_on);
     int key = xb_on == IC_KEY;                          /* key caps (NikoLiberty4 2026-12-27: R3 and the sticks stayed the pad's) */
-    if (!key && (k < 0 || k > 3)) return NULL;
+    if (!key && (k < 0 || k > 4)) return NULL;
     if (sk_dev != d) { sk_tex = NULL; sk_dev = d; sk_set = -1; }
     if (sk_tex && sk_set == xb_on && (!key || !memcmp(sk_keys, kb_keys, sizeof sk_keys))) return sk_tex;
     if (!sk_tex && FAILED(IDirect3DDevice8_CreateTexture(d, SK_CELLS * 64, 64, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &sk_tex))) {
@@ -16480,7 +17077,7 @@ static int sk_draw(IDirect3DDevice8 *d, CONST void *data)
     if (!cur_tex) return 0;
     tex_size(&tw, &th);
     if (tw != 256 || th != 256) return 0;
-    if (pp_page == ~0u || frame_no - pp_page > 2 || xb_on < IC_XBOX || xb_on > IC_KEY) return 0;
+    if (pp_page == ~0u || frame_no - pp_page > 2 || xb_on < IC_XBOX) return 0;
     for (i = 0; i < 4; i++) {
         const float *f = (const float *)((const BYTE *)data + i * 28);
         if (f[0] < x0) x0 = f[0];
@@ -16659,7 +17256,7 @@ static int pp_face(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST void *
         bx0 = x0; bx1 = x1; by0 = y0; by1 = y1;
         if (pic == pic_ok && xb_on) { pp_page = frame_no; pp_box[0] = x0; pp_box[1] = x1; pp_box[2] = y0; pp_box[3] = y1; }
         /* other screens (the strategy background) draw large 256x256 sprites here too: only a confirmed pad picture */
-        if (pic == pic_ok && xb_on >= IC_XBOX && xb_on <= IC_KEY && (it = pad_art(d, xb_on - IC_XBOX))) {
+        if (pic == pic_ok && xb_on >= IC_XBOX && (it = pad_art(d, xb_on - IC_XBOX))) {
             memcpy(cp, data, 4 * 28);
             for (i = 0; i < 4; i++) {
                 float *v = (float *)(cp + i * 28);
@@ -16695,16 +17292,17 @@ static int pp_face(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST void *
         int right = v[0] > (x0 + x1) * 0.5f, low = v[1] > (y0 + y1) * 0.5f;
         v[5] = (k * 48 + (right ? 48 : 0)) / 256.0f;
         v[6] = (low ? 56 : 0) / 64.0f;
-        if (xb_on >= IC_XBOX && xb_on <= IC_PS4 && pa_st[xb_on - IC_XBOX] > 0) {
+        if (xb_on >= IC_XBOX && xb_on != IC_KEY && pa_st[xb_on - IC_XBOX] > 0) {
             /* the pad pictures are photos of the pads (NikoLiberty4 2026-12-17, tools/padphoto.py): their face buttons are
              * smaller and closer together than the game's symbols, so each symbol is drawn on its button (art space
              * 512 x 381; k: 0 right, 1 bottom, 2 top, 3 left button; then the button radius) */
-            static const float bc[4][5][2] = {
+            static const float bc[5][5][2] = {
                 {{420.2f, 203.5f}, {384.7f, 231.4f}, {386.8f, 178.8f}, {350.8f, 207.7f}, {17.1f, 0}},   /* Xbox */
                 {{444.9f, 175.3f}, {408.9f, 208.3f}, {409.5f, 141.4f}, {373.8f, 175.3f}, {15.7f, 0}},   /* DualSense */
                 {{418.1f, 209.1f}, {379.4f, 234.8f}, {379.1f, 186.3f}, {340.5f, 210.2f}, {16.6f, 0}},   /* Switch Pro */
-                {{454.9f, 202.0f}, {416.8f, 236.2f}, {418.5f, 166.2f}, {380.4f, 201.5f}, {16.5f, 0}}};  /* DualShock 4 */
-            const float (*c)[2] = bc[xb_on - IC_XBOX];
+                {{454.9f, 202.0f}, {416.8f, 236.2f}, {418.5f, 166.2f}, {380.4f, 201.5f}, {16.5f, 0}},   /* DualShock 4 */
+                {{441.1f, 178.6f}, {401.0f, 215.2f}, {401.0f, 141.4f}, {361.0f, 178.3f}, {16.3f, 0}}};  /* DualShock 3 */
+            const float (*c)[2] = bc[XB_IX(xb_on)];
             float sx = (bx1 - bx0) / 512.0f, sy = (by1 - by0) / 381.0f, r = c[4][0];
             v[0] = bx0 + (c[k][0] + (right ? r : -r)) * sx;
             v[1] = by0 + (c[k][1] + (low ? r : -r)) * sy;
@@ -16781,7 +17379,7 @@ static IDirect3DTexture8 *pz_make(IDirect3DDevice8 *d)
     int x, y;
     if (pz_dev != d) { pz_tex = NULL; pz_dev = d; pz_set = -1; }
     if (pz_tex && pz_set == xb_on) return pz_tex;
-    if (xb_on >= IC_XBOX && xb_on <= IC_PS4) {
+    if (xb_on >= IC_XBOX && xb_on != IC_KEY) {
         if (!(src = pad_art(d, xb_on - IC_XBOX))) return NULL;
     } else if (xb_on != IC_KEY) return NULL;
     if (!pz_tex && FAILED(IDirect3DDevice8_CreateTexture(d, 128, 128, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &pz_tex))) {
@@ -17550,8 +18148,8 @@ board:
     hk_ofr = ~0u;
 }
 /* Presentation Style = Modern (NikoLiberty4 2026-12-24): the scoreboard stands on the name plates' background (the same frame pieces of
- * the HUD atlas, the same colours), and its text is smaller than the game's (MB_K; at 0.8 the digits are as high as the names
- * in the name plates). From left to right:
+ * the HUD atlas, the same colours), and its text is smaller than the game's (MB_K; at 0.8 the digits were as high as the names
+ * in the name plates, now a little less). From left to right:
  *   competition logo (cl_draw) | home colour strip | home initials, score, away initials | away colour strip | thin line | time, on a dark ground
  * Every piece of the board comes here after all the other rules placed it: it is scaled from the margin into the plate and
  * measured, then moved to its part of the plate. The plate is drawn before the first piece of each pass from the last
@@ -17614,7 +18212,7 @@ static void mb_plates_off(void)
 #define MB_RED 0xD0C01414               /* the same in stoppage time (NikoLiberty4 2026-12-24) */
 #define MB_RED_ON (frame_no - st_seen <= 2)     /* its label came by (mb_place): the plate is drawn before it */
 #define MB_S 1.1f                       /* the whole board, plate and text, against the name plates (NikoLiberty4 2026-12-24: slightly bigger) */
-#define MB_K (0.8f * MB_S)
+#define MB_K (0.74f * MB_S)             /* the text alone: initials, score, first leg, time (NikoLiberty4 2026-12-29: a little smaller, was 0.8) */
 #define MB_N 4
 static float mb_m[MB_N], mb_h[MB_N], mb_u[MB_N];    /* score right, time left, time right, score left (0 = not there): this
                                          * frame, being held, in use. Without hb_dx, which settles some frames later */
@@ -20845,7 +21443,7 @@ static void pic_set(int i, int v)       /* in use and in the ini at once */
     case PIC_STYLE:
         opt.style = v;
         style_apply();
-        WritePrivateProfileStringA(S_HUD, "PresentationStyle", style_name(), ini_path);
+        ini_write(S_HUD, "PresentationStyle", style_name(), ini_path);
         break;
     case PIC_BRIGHT: opt.brightness = v; bright_filter(v); ini_put(S_GFX, "Brightness", v); break;
     case PIC_CONTRAST: opt.contrast = v; ini_put(S_GFX, "Contrast", v); break;
@@ -20864,7 +21462,7 @@ static void pic_set(int i, int v)       /* in use and in the ini at once */
         opt.font_weight = v ? 700 : opt.font_wt_ini;
         ini_put("Font", "Bold", v);
         break;
-    case PIC_VISION: opt.vision = v; WritePrivateProfileStringA(S_GFX, "ColourBlindnessMode", vis_names[v], ini_path); break;
+    case PIC_VISION: opt.vision = v; ini_write(S_GFX, "ColourBlindnessMode", vis_names[v], ini_path); break;
     }
     ini_changed();                                      /* our own write: no reload */
     lg("PICTURE %s = %d\n", tx_tab[pic_label[i]][LG_EN], v);
@@ -20997,10 +21595,19 @@ static int res_desktop(int *w, int *h)
 /* full: for Window Mode Fullscreen, only the display's own modes: with another size the device could not be reset and the game crashed
  * (NikoLiberty4 2026-12-28: 2560x1080 on a Mac). A display that reports none: all of them. want: the size to show, 0 = the game's */
 static int res_want_w, res_want_h;
+/* the size the game is set to. In Borderless it stays at what it started with (res_restore leaves it), so the saved one (settings block):
+ * from there back to Windowed the row stood on 960x540 instead of the size chosen before (2026-12-29) */
+static int window_mode(void);
+static void res_own(int *w, int *h)
+{
+    *w = *(int *)0x00F83FD8; *h = *(int *)0x00F83FDC;
+    if (window_mode() == 1 && *(WORD *)0x00F86BD4 >= 640 && *(WORD *)0x00F86BD6 >= 480) { *w = *(WORD *)0x00F86BD4; *h = *(WORD *)0x00F86BD6; }
+}
 static void res_list(int full)
 {
     DEVMODEA dm;
-    int i, j, cw = res_want_w ? res_want_w : *(int *)0x00F83FD8, ch = res_want_w ? res_want_h : *(int *)0x00F83FDC, have = 0;
+    int i, j, cw = res_want_w, ch = res_want_h, have = 0;
+    if (!cw) res_own(&cw, &ch);
     res_n = 0;
     memset(&dm, 0, sizeof dm);
     dm.dmSize = sizeof dm;
@@ -21017,7 +21624,7 @@ static void res_list(int full)
         char v[768];
         const char *q = v;
         int w, h;
-        GetPrivateProfileStringA(S_GFX, "ExtraResolutions", RES_DEFAULT, v, sizeof v, ini_path);
+        ini_str(S_GFX, "ExtraResolutions", RES_DEFAULT, v, sizeof v, ini_path);
         while (res_n < RES_MAX - 1 && res_next(&q, &w, &h)) {
             if (w < 640 || h < 480 || w > 8192 || h > 8192) continue;
             for (j = 0; j < res_n && (res_w[j] != w || res_h[j] != h); j++) ;
@@ -21038,8 +21645,9 @@ static void res_list(int full)
 }
 static int res_cur_index(void)
 {
-    int j;
-    for (j = 0; j < res_n; j++) if (res_w[j] == *(int *)0x00F83FD8 && res_h[j] == *(int *)0x00F83FDC) return j;
+    int j, w, h;
+    res_own(&w, &h);
+    for (j = 0; j < res_n; j++) if (res_w[j] == w && res_h[j] == h) return j;
     return 0;
 }
 /* Window Mode Borderless: the window covers the monitor whatever the resolution, so the Resolution row is skipped
@@ -21056,7 +21664,7 @@ static void ss_res_lock(int bl)
  * anchor records one row below Resolution; applied on OK through [Widescreen] VSync (the loader resets the device) */
 static int ss_mm_vs;                    /* value shown: 1 On, 0 Off */
 static DWORD ss_vs_text;                /* value text object (inner text) */
-static int ini_vsync(void) { return GetPrivateProfileIntA(S_GFX, "VSync", 1, ini_path) != 0; }
+static int ini_vsync(void) { return ini_int(S_GFX, "VSync", 1, ini_path) != 0; }
 static void ss_vs_show(void)
 {
     if (ss_vs_text) ((void (__cdecl *)(DWORD, const char *))0x00955B80)(ss_vs_text, ss_mm_vs ? tx(T_ON) : tx(T_OFF));
@@ -21102,9 +21710,13 @@ static void ss_res_colour(void)
  * cursor skips it; the value is kept for Windowed / Borderless */
 static DWORD ss_rs_tx[2], ss_rs_col[2];    /* [0] value (row 1's value text), [1] label (element 1's text) */
 static int ss_rs_greyed;
+/* since 2026-12-29 the canvas follows it in Fullscreen as well (gpic_tick), with High Resolution Menu Assets on and Rendering Quality
+ * High or Max: locked only without them, by the values shown on the page */
+static int ss_mm_hr;
+static int ss_rs_off(void) { return ss_mm_wm == 2 && !(ss_mm_hr && ss_mm_q >= 2); }
 static void ss_rs_colour(void)
 {
-    int lock = ss_mm_wm == 2, k;
+    int lock = ss_rs_off(), k;
     if (!lock && !ss_rs_greyed) return;
     for (k = 0; k < 2; k++) {
         DWORD t = ss_rs_tx[k];
@@ -21147,9 +21759,21 @@ static void res_ratio(int w, int h, char *o)
 static void ss_res_show(void)
 {
     char v[48], a[16];
+    int w, h;
     if (!ss_res_text || !res_n) return;
-    res_ratio(res_w[ss_mm_res], res_h[ss_mm_res], a);
-    sprintf(v, "%ux%u (%s)", res_w[ss_mm_res], res_h[ss_mm_res], a);
+    w = res_w[ss_mm_res]; h = res_h[ss_mm_res];
+    if (ss_mm_wm == 1) {        /* Borderless: the size of the monitor the window is on, which it covers (the loader's monitor_rect); the
+                                 * game's own size, not used there, stood here: 960x540 on 2560x1440 (NikoLiberty4 2026-12-29) */
+        MONITORINFO mi;
+        HWND win = *(HWND *)0x00F83FD0;
+        mi.cbSize = sizeof mi;
+        if (win && GetMonitorInfoA(MonitorFromWindow(win, MONITOR_DEFAULTTONEAREST), &mi)) {
+            w = mi.rcMonitor.right - mi.rcMonitor.left; h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        }
+    }
+    if (w < 1 || h < 1) return;
+    res_ratio(w, h, a);
+    sprintf(v, "%dx%d (%s)", w, h, a);
     ((void (__cdecl *)(DWORD, const char *))0x00955B80)(ss_res_text, v);
 }
 static void res_set(int w, int h);
@@ -21160,7 +21784,7 @@ static void res_debug(void)
     static char last[32] = "?";
     char v[32];
     int w, h;
-    GetPrivateProfileStringA("Debug", "SetResolution", "", v, sizeof v, ini_path);
+    ini_str("Debug", "SetResolution", "", v, sizeof v, ini_path);
     if (!strcmp(v, last)) return;
     if (last[0] != '?' && sscanf(v, "%dx%d", &w, &h) == 2 && w >= 640 && h >= 480) res_set(w, h);
     strcpy(last, v);
@@ -21189,12 +21813,12 @@ static void crt_sync(void)
     char v[32];
     int w, h, rs;
     if (ms_play() || frame_no % 15) return;
-    GetPrivateProfileStringA("CRT", "SavedResolution", "", v, sizeof v, ini_path);
+    ini_str("CRT", "SavedResolution", "", v, sizeof v, ini_path);
     if (!v[0]) return;
-    rs = GetPrivateProfileIntA("CRT", "SavedRenderScale", 100, ini_path);
-    WritePrivateProfileStringA("CRT", "SavedResolution", NULL, ini_path);
-    WritePrivateProfileStringA("CRT", "SavedRenderScale", NULL, ini_path);
-    WritePrivateProfileStringA("CRT", "SavedWindowMode", NULL, ini_path);
+    rs = ini_int("CRT", "SavedRenderScale", 100, ini_path);
+    ini_write("CRT", "SavedResolution", NULL, ini_path);
+    ini_write("CRT", "SavedRenderScale", NULL, ini_path);
+    ini_write("CRT", "SavedWindowMode", NULL, ini_path);
     if (rs < 25 || rs > 400) rs = 100;
     opt.render_scale = rs;
     ini_put(S_GFX, "RenderScale", rs);
@@ -21226,7 +21850,7 @@ static void ss_labels(int on)
         else if (ss_lab_old[i]) { *(const char **)(rec + 8) = ss_lab_old[i]; ss_lab_old[i] = NULL; }
     }
 }
-static int ini_borderless(void) { return GetPrivateProfileIntA(S_GFX, "Borderless", 0, ini_path) != 0; }
+static int ini_borderless(void) { return ini_int(S_GFX, "Borderless", 0, ini_path) != 0; }
 /* Window Mode (2026-12-13): Fullscreen = the game's exclusive full screen: flag F83EAA (1 = full screen; its present
  * parameter rebuild 404DB0 also sets the window style) and settings.dat byte 8 (settings.exe; default 1). Windowed /
  * Borderless = F83EAA 0, [Widescreen] Borderless 0 / 1 (loader). A switch raises the game's size-change flag F83EAD:
@@ -21550,7 +22174,7 @@ static void ss_mm_setup(void)
     ss_row(4, ss_mm_q, 3, 0);
     res_want_w = 0;
     res_list(ss_mm_wm == 2);
-    res_want_w = *(int *)0x00F83FD8; res_want_h = *(int *)0x00F83FDC;
+    res_own(&res_want_w, &res_want_h);
     ss_row(5, ss_mm_res, res_n > 0 ? res_n - 1 : 0, 0);
     ss_mm_vs = ini_vsync();
     ss_row(6, ss_mm_vs, 1, 1);
@@ -21570,7 +22194,7 @@ static void ss_mm_setup(void)
     ss_res_lock(ss_mm_wm == 1);
     /* 0 = OK is a row like the others (moved to 1 here, the bar stayed on OK and the first Down skipped Window Mode, 2026-12-24) */
     if (*(signed char *)0x03A7B8C8 < 0 || *(signed char *)0x03A7B8C8 > GS_N - 1) *(signed char *)0x03A7B8C8 = 0;
-    ss_rs_lock(ss_mm_wm == 2);
+    ss_rs_lock(ss_rs_off());
     for (r = 1; r <= 3; r++) ss_mm_text(r);
 }
 /* while the page runs: the rows only change what is shown; ss_mm_commit applies everything when the page is left
@@ -21599,12 +22223,10 @@ static void ss_mm_apply(void)
         if (full) {                             /* to or from Fullscreen: the list for it, on the size chosen last if it is there */
             res_list(wm == 2);
             ss_row(5, ss_mm_res, res_n > 0 ? res_n - 1 : 0, 0);
-            ss_res_show();
         }
         ss_res_lock(wm == 1);
-        ss_rs_lock(wm == 2);
+        ss_res_show();                          /* Borderless shows the monitor's size */
     }
-    ss_rs_colour();
     if (ui != ss_mm_ui) { ss_mm_ui = ui; ss_mm_text(3); }
     if (q < 0) q = 0;
     if (q > 3) q = 3;
@@ -21631,6 +22253,8 @@ static void ss_mm_apply(void)
         if (v != ss_mm_af) { ss_mm_af = v; ss_af_show(); }
         v = *(short *)(ss_hr_row + 2) != 0;
         if (v != ss_mm_hr) { ss_mm_hr = v; ss_hr_show(); gs_style_sync(); }
+        ss_rs_lock(ss_rs_off());                /* after everything it depends on */
+        ss_rs_colour();
         for (k = 0; k < 2; k++) {
             v = *(short *)(ss_sk_row[k] + 2) != 0;
             if (v != ss_mm_sk[k]) { ss_mm_sk[k] = v; ss_sk_show(k); }
@@ -21642,7 +22266,7 @@ static void ss_mm_apply(void)
     }
     if (frame_no % 30 == 0) {   /* mouse calibration: [Debug] Shot changed -> screenshot + page objects */
         static int last_shot = -1;
-        int sn = GetPrivateProfileIntA("Debug", "Shot", 0, ini_path);
+        int sn = ini_int("Debug", "Shot", 0, ini_path);
         if (last_shot >= 0 && sn != last_shot) {
             DWORD *A = *(DWORD **)0x03A79AE4, t[12];
             int k, j, n = 0;
@@ -22350,8 +22974,8 @@ static void ss_mm_commit(void)
     fullscreen_set(ss_mm_wm == 2);
     if (res_n && ss_mm_wm != 1) res_apply();
     if (ss_mm_hr != opt.highres) {                      /* every redrawn asset and the custom font: the ini read again
-                                                         * (HighRes 0 turns them off in use, 1 restores each setting) */
-        ini_put("Assets", "HighRes", ss_mm_hr);
+                                                         * (HighResolutionMenuAssets 0 turns them off in use, 1 restores each setting) */
+        ini_put("Assets", "HighResolutionMenuAssets", ss_mm_hr);
         ini_load();
         changed = 0;
     }
@@ -22912,6 +23536,39 @@ static int stad_live(void) { int p = stad_paused_live(); return frame_no - cam_l
 #define NEAR_Z 8704.0f          /* the touchline: 34 m, 256 units each */
 #define CAM_F22 (1.0f / 192.0f)
 static int stad_live(void);
+/* Which goal ends can be in the picture (2026-12-29): bit 0 the left one (x < 0), bit 1 the right one. Keeping both switched on cost
+ * up to 169 of 587 drawing calls (about 1.1 ms a frame on a handheld), and near midfield neither is on the screen. The rays through the
+ * screen's left and right edge are followed to the ground, or 30000 units deep: an end counts once one of them passes the goal line, or
+ * past the far touchline already STAD_CORNER from the middle, for the corners between the stands. The boards stand about 1000 units
+ * behind the line: that is the margin for a moving camera. Horizontal scale: focal / 256, and g_k for the wide screen */
+#define STAD_GOAL 13440.0f      /* the goal line: 52.5 m, 256 units each */
+#define STAD_CORNER 9000.0f
+static int stad_ends = 3;
+static unsigned stad_ends_fr;
+static void stad_view(const float *e, float tx, float ty, float tz, float foc)
+{
+    float fx = tx - e[0], fy = ty - e[1], fz = tz - e[2], h = sqrtf(fx * fx + fz * fz), l = sqrtf(h * h + fy * fy), rx, rz, ux, uy, uz;
+    int s, i, ends = 0;
+    stad_ends = 3; stad_ends_fr = frame_no;
+    if (foc < 1 || h < 1 || e[1] > -1 || e[2] < 0) return;                  /* not a camera above the near side: both */
+    fx /= l; fy /= l; fz /= l;
+    rx = -fz * l / h; rz = fx * l / h;                                      /* to the right, level */
+    ux = -fy * rz; uy = fx * rz - fz * rx; uz = fy * rx;                   /* across both; its sign does not matter, both halves are taken */
+    for (s = -1; s <= 1; s += 2)
+        for (i = -4; i <= 4; i++) {
+            float a = s * 256.0f / (foc * g_k), b = i * 0.25f * 192.0f / foc, x, z, t = 1e9f;
+            float dx = fx + a * rx + b * ux, dy = fy + b * uy, dz = fz + a * rz + b * uz;
+            if (dy > 1e-6f) t = -e[1] / dy;                                 /* the ground is y 0, up is negative */
+            if (dz < -1e-6f) t = min(t, (e[2] + 30000.0f) / -dz);
+            else if (dz > 1e-6f) t = min(t, (30000.0f - e[2]) / dz);
+            t = max(t, 0);
+            x = e[0] + t * dx; z = e[2] + t * dz;
+            if (x > STAD_GOAL || (z < -NEAR_Z && x > STAD_CORNER)) ends |= 2;
+            if (x < -STAD_GOAL || (z < -NEAR_Z && x < -STAD_CORNER)) ends |= 1;
+        }
+    if (fabsf(e[0]) > STAD_GOAL) ends |= e[0] > 0 ? 2 : 1;
+    stad_ends = ends;
+}
 void __cdecl cam_final(void)
 {
     float *e = (float *)0x01030F20, *t = (float *)0x01030F30, was = t[1], now = was, foc = *(float *)0x01030F08;
@@ -22928,6 +23585,7 @@ void __cdecl cam_final(void)
         now = t[1] = e[1] + d * tanf(q);
         *(DWORD *)0x01030EF0 = 0;
     }
+    stad_view(e, t[0], t[1], t[2], foc);
     ((void (__cdecl *)(void))0x0065D770)();
     if (now != was && t[1] == now) { t[1] = was; *(DWORD *)0x01030EF0 = 0; }
 }
@@ -22944,6 +23602,8 @@ static int stad_bidx(int idx) { return idx == 1 ? 0 : idx == 7 ? 1 : idx == 21 ?
  *      boards ended short and the stand behind that goal was gone). It stands inside the boards, so none of these is in its way; the near
  *      side stays the game's
  *   0  every other camera, and outside live play: the game's own
+ * What belongs to a goal end only while that end can be in the picture (stad_view, 2026-12-29); else the game decides: it switches
+ * everything on at the start of each frame and then hides what it takes to be outside, so nothing has to be put back here.
  * stad_live is always called: it follows the pause */
 static int stad_corner(void)            /* a pause keeps it: the camera's code does not run then */
 {
@@ -22960,14 +23620,24 @@ static int stad_mode(void)
     if (!live) return 0;
     return ct == 5 ? 1 : ct <= 3 ? 3 : ct == 6 || ct == 7 ? 2 : 0;
 }
+static int stad_end_seen(int end)       /* 1 left, 2 right */
+{
+    if (stad_corner() || (!GAME_PAUSED && frame_no - stad_ends_fr > 2)) return 1;      /* the camera behind a corner's taker, or not known */
+    return (stad_ends & end) != 0;
+}
 static int stad_sec_on(int mode, int idx)
 {
+    int end = idx == 8 || idx == 14 || idx == 23 ? 1 : idx == 9 || idx == 15 || idx == 24 ? 2 : 0;
+    if (!mode || (end && !stad_end_seen(end))) return 0;
     if (mode == 1) return idx != 11 && idx != 22;
     if (mode >= 2 && (idx == 10 || idx == 25)) return 1;
     return mode == 3 && (idx == 8 || idx == 23 || idx == 9 || idx == 24);
 }
 static int stad_part_on(int mode, int idx, int p)
 {
+    int end = idx == 1 ? (p == 1 ? 1 : p == 2 ? 2 : 0) : idx == 7 ? (p == 0 ? 1 : p == 1 ? 2 : 0) :
+              idx == 21 ? (p == 1 || p == 2 ? 1 : p == 4 || p == 5 ? 2 : 0) : 0;
+    if (!mode || (end && !stad_end_seen(end))) return 0;
     if (mode == 1) return stad_bidx(idx) >= 0;
     if (mode >= 2 && ((idx == 1 && p == 3) || (idx == 7 && p == 2) || (idx == 21 && (p == 6 || p == 7)))) return 1;
     return mode == 3 && ((idx == 1 && (p == 1 || p == 2)) || (idx == 7 && p <= 1) || (idx == 21 && (p == 1 || p == 2 || p == 4 || p == 5)));
@@ -23445,10 +24115,42 @@ static short *cam_anchor(DWORD spr, int id)
     for (i = 0; i < n; i++) if (*(WORD *)(an + i * 14 + 2) == id) return (short *)(an + i * 14);
     return NULL;
 }
+/* The pitch picture's pieces and anchor, two rows down, each only once: they start at y 736 .. 848 and end two rows (640)
+ * lower, so the value itself tells whether it was moved (layouts share pieces, and the game may load them again) */
+static int cam_pic_move(short *y)
+{
+    if (*y >= 736 + CAM_ROWS * CAM_ROW_Y / 2) return 0;
+    *y += CAM_ROWS * CAM_ROW_Y;
+    return 1;
+}
+/* The range bar under the pitch and its frame = pieces of the picture's own layouts, one layout for each Camera Panning Angle
+ * (0 Default .. 9; the refresh sets it with 950300(picture, value)). All of them are moved: until 2026-12-29 only the one shown
+ * when the page opened was, so the yellow bar jumped up as soon as the value changed (NikoLiberty4).
+ * 950260: frame record = 9527A0(def, [spr+44], value), its first word = index into the layout table [[def+10]+4]; layout: byte 0
+ * piece count, +0xC pointer to the piece pointers; piece +0xA x, +0xC y origin, read every frame */
+static void cam_pic_pieces(DWORD spr)
+{
+    DWORD def, q, *tab, *pl;
+    int v, i, moved = 0, seen = 0;
+    if (!spr || IsBadReadPtr((void *)spr, 0x50) || !(def = *(DWORD *)(spr + 0x2C)) || IsBadReadPtr((void *)def, 0x14) ||
+        !(q = *(DWORD *)(def + 0x10)) || IsBadReadPtr((void *)q, 8) || !(tab = *(DWORD **)(q + 4))) return;
+    for (v = 0; v < 10; v++) {
+        WORD *rec = ((WORD *(__cdecl *)(DWORD, DWORD, DWORD))0x009527A0)(def, *(DWORD *)(spr + 0x44), v);
+        BYTE *h;
+        if (!rec || IsBadReadPtr(rec, 2) || IsBadReadPtr(&tab[*rec], 4) || !(h = (BYTE *)tab[*rec]) || IsBadReadPtr(h, 0x18) ||
+            !(pl = *(DWORD **)(h + 0xC)) || h[0] > 32 || IsBadReadPtr(pl, h[0] * 4)) continue;
+        seen++;
+        for (i = 0; i < h[0]; i++) {
+            short *pc = (short *)pl[i];
+            if (!IsBadWritePtr(pc, 0x10)) moved += cam_pic_move(&pc[6]);
+        }
+    }
+    lg("CAMROW picture: %d layouts, %d pieces moved\n", seen, moved);
+}
 /* Runs after the constructor (which read the anchors before cam_row_build moved them):
  *  - camera rail / icon in the pitch picture: obj+0x24/+0x28 = centre of anchor 0x17 of the picture
  *    element obj+0x60 (7B73F8). That anchor lives in the picture's own layout data, not in the panel
- *    block, so cam_row_build does not reach it: moved here (original y kept in ST, idempotent).
+ *    block, so cam_row_build does not reach it: moved here (once: cam_pic_move).
  *  - L1/R1 bar obj+0x78 (kind 0x0E widget): rect = anchor 0x12 of the panel element (found by trying the
  *    screen's element list obj+0x58: byte count, pointers at +4), set with B00F40 (eax rect, ecx bar).
  * Rect = float x, y, w, h. */
@@ -23462,31 +24164,14 @@ static void cam_angle_fix(void)
     if (!o) return;
     spr = *(DWORD *)(o + 0x60);
     if ((a = cam_anchor(spr, 0x17))) {
-        if (ST->cam_a17 != (DWORD)a) { ST->cam_a17 = (DWORD)a; ST->cam_a17_y0 = a[3]; }
-        a[3] = ST->cam_a17_y0 + CAM_ROWS * CAM_ROW_Y;
+        cam_pic_move(&a[3]);
         if (((DWORD (__cdecl *)(DWORD, float *, int))0x00950490)(spr, r, 0x17)) {
             *(float *)(o + 0x24) = r[2] * k + r[0];
             *(float *)(o + 0x28) = r[3] * k + r[1];
-            lg("CAMROW rail anchor y %d -> %d, centre %.1f %.1f\n", ST->cam_a17_y0, a[3], *(float *)(o + 0x24), *(float *)(o + 0x28));
+            lg("CAMROW rail anchor y %d, centre %.1f %.1f\n", a[3], *(float *)(o + 0x24), *(float *)(o + 0x28));
         }
     } else lg("CAMROW rail anchor 0x17 not found\n");
-    /* the rail line itself = pieces of the picture's own layout (header [spr+0x1C]: byte 0 piece count,
-     * +0xC pointer to the piece pointers; piece +0xA x, +0xC y origin, read every frame): two rows down,
-     * once per layout */
-    if (spr && !IsBadReadPtr((void *)spr, 0x20)) {
-        BYTE *h = *(BYTE **)(spr + 0x1C);
-        DWORD *pl;
-        if (h && !IsBadReadPtr(h, 0x18) && ST->cam_pic != (DWORD)h && (pl = *(DWORD **)(h + 0xC)) &&
-            h[0] > 0 && h[0] <= 32 && !IsBadReadPtr(pl, h[0] * 4)) {
-            ST->cam_pic = (DWORD)h;
-            for (i = 0; i < h[0]; i++) {
-                short *pc = (short *)pl[i];
-                if (IsBadWritePtr(pc, 0x10)) continue;
-                lg("CAMROW picture piece %d origin %d,%d -> y %d\n", i, pc[5], pc[6], pc[6] + CAM_ROWS * CAM_ROW_Y);
-                pc[6] += CAM_ROWS * CAM_ROW_Y;
-            }
-        }
-    }
+    cam_pic_pieces(spr);
     lst = o + 0x58;
     n = *lst;
     if (!(bar = *(DWORD *)(o + 0x78)) || n > 32) return;
@@ -24615,6 +25300,7 @@ static const PATCH patches[] = {
     {0x0065C710, "camera focal", 5, {0xD9,0x44,0x24,0x04,0xD8}, {0xE9,0,0,0,0}},
     {0x00478020, "kick", 7, {0x53,0x55,0x56,0x8B,0x74,0x24,0x10}, {0xE9,0,0,0,0,0x90,0x90}},
     {0x006618F7, "camera look-up", 5, {0xE8,0x74,0xBE,0xFF,0xFF}, {0xE8,0,0,0,0}},
+    {0x0095E064, "help letters", 5, {0xE8,0x47,0xCE,0xF1,0xFF}, {0xE8,0,0,0,0}},
     {0x0094EAE0, "match pictures", 7, {0x53,0x56,0x57,0x8B,0x7C,0x24,0x10}, {0xE9,0,0,0,0,0x90,0x90}},
     {0x00958390, "scoreboard layout", 5, {0x56,0x8B,0x74,0x24,0x08}, {0xE9,0,0,0,0}},
     {0x00959639, "letter pairs", 7, {0xD9,0x41,0x04,0x5E,0xD8,0x4A,0x08}, {0xE9,0,0,0,0,0x90,0x90}},
@@ -24985,6 +25671,7 @@ static void apply_patches(void)
         if (p->va == 0x00AFC8A0) *(DWORD *)(buf + 1) = (DWORD)dlg2_stub - (p->va + 5);
         if (p->va == 0x00AFD420) *(DWORD *)(buf + 1) = (DWORD)foa_stub - (p->va + 5);
         if (p->va == 0x007CB8D0) *(DWORD *)(buf + 1) = (DWORD)tm_stub - (p->va + 5);
+        if (p->va == 0x0095E064) *(DWORD *)(buf + 1) = (DWORD)hl_letter_stub - (p->va + 5);
         if (p->va == 0x0094EAE0) *(DWORD *)(buf + 1) = (DWORD)mo_pic_stub - (p->va + 5);
         if (p->va == 0x00958390) *(DWORD *)(buf + 1) = (DWORD)mo_lay_stub - (p->va + 5);
         if (p->va == 0x00959639) *(DWORD *)(buf + 1) = (DWORD)kn_stub - (p->va + 5);
@@ -25217,7 +25904,7 @@ __declspec(dllexport) int ws6_init(WS6_LOADER *ld)
     L = ld;
     if (!ex_handle) ex_handle = AddVectoredExceptionHandler(1, ex_vec);
     core_bind();
-    as_load();                                      /* first: without it the ini's HighRes counts as 0 */
+    as_load();                                      /* first: without it the ini's HighResolutionMenuAssets counts as 0 */
     apply_patches();                                /* also reads the ini and opens the log */
     lg("ASSETS: %s\n", as_said);
     if (L->bb_w && L->bb_h) set_aspect(L->bb_w, L->bb_h, "core load");
@@ -25258,6 +25945,7 @@ __declspec(dllexport) void ws6_shutdown(void)
     fc_hand_out();                                  /* before fs_restore: the spacing fonts go with the caches */
     fs_restore();
     ui_release();
+    ah_release();
     { int i; for (i = 0; i < 6; i++) if (pbt[i].tex) { IDirect3DTexture8_Release(pbt[i].tex); pbt[i].tex = NULL; } }
     fc_release();
     hd_release();

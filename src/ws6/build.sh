@@ -12,7 +12,7 @@ OUT=../../build; mkdir -p $OUT
 CC=(i686-w64-mingw32-gcc -O2 -msse2 -mfpmath=sse -mincoming-stack-boundary=2 -Wall -Wno-unused-function -Wno-format-truncation -shared -s -static-libgcc)
 # PES 6's own match pictures go into the core (mo_bin in ws6.c), if the file is there (tools/extract_match.py makes it from your copy of the game)
 mo=(); [[ -f match_orig.bin ]] || { mo=(-DNO_MATCH_ORIG); echo "NOTE: no match_orig.bin; a mod's scoreboard is kept, without Classic and Modern"; }
-$CC[@] $mo[@] -o $OUT/widescreen6_core.dll ws6.c -lgdi32 -lshell32 -lwinmm
+$CC[@] $mo[@] -o $OUT/widescreen6_core.dll ws6.c -lgdi32 -lshell32 -lwinmm -lole32
 # the pictures are not built: they are the folder widescreen6_assets of the repository PES6-PC-Widescreen-HDAssets, beside PES6-PC-Widescreen. Only compare the names
 ASSETS=${WS6_ASSETS:-../../../PES6-PC-Widescreen-HDAssets}/widescreen6_assets
 if [[ -d $ASSETS ]]; then

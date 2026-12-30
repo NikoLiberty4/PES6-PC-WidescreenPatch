@@ -2,7 +2,7 @@
 
 ## Coordinates
 
-The game draws its 2D into a picture `RT_W` wide (2048, or 4096 on screens above 1080p) and `*(int *)0x00F83FE4` high. That picture is then stretched over the screen, so positions do not depend on the resolution. `x` grows to the right, `y` grows **down**.
+The game draws its 2D into a picture `RT_W` wide (Resolution x Resolution Scale, see [the canvas](README.md#the-canvas)) and `*(int *)0x00F83FE4` high. That picture is then stretched over the screen, so positions do not depend on the resolution. `x` grows to the right, `y` grows **down**.
 
 Menus and HUD were designed on a 512 x 448 page. Convert page units like this:
 
