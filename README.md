@@ -122,6 +122,7 @@ Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resol
 - **Any aspect ratio:** 4:3, 16:10, 16:9, and ultrawide 21:9 and 32:9. Menus and HUD keep their correct proportions instead of being stretched.
 - 🎨 **Intro video in HD:** 1280x720 at 60 FPS, with `HDIntro` added to the pack. The original video fills a wide screen too, without the pack.
 - **Smoother frame pacing:** a new frame limiter replaces the original one, which could cause uneven movement on modern systems. The game still runs at 60 FPS.
+- **Pre-match cutscenes at 60 FPS:** the scenes that introduce the match (tunnel, line-ups, warm-up) run at 60 FPS instead of 30, at their original speed. On a slow device, `EntranceScenes60 = 0` in `widescreen6.ini` brings back 30.
 
 ### Sound
 
@@ -155,10 +156,6 @@ Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resol
   </p>
 
 - **Two-legged ties:** the aggregate score is shown during the second leg.
-
-**Entrance scenes**
-
-- **60 FPS:** the scenes before kick-off run at 60 FPS instead of 30, at their original speed. On a slow device, `EntranceScenes60 = 0` in `widescreen6.ini` brings back 30.
 
 **Match length**
 
