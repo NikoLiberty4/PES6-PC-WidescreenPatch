@@ -4,7 +4,7 @@ The redrawn pictures and the custom font are not in this repository. They are pl
 
 ```
 any folder/
-  PES6-PC-Widescreen/           the patch: code, build, install (this repository)
+  PES6-PC-WidescreenPatch/      the patch: code, build, install (this repository)
   PES6-PC-Widescreen-HDAssets/  the pictures, the fonts and the tools that draw them
 ```
 

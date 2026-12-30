@@ -1,6 +1,6 @@
 /* The files of the folder widescreen6_assets: ASSET(name in the code, "file").
  *
- * They are in the repository PES6-PC-Widescreen-HDAssets, beside PES6-PC-Widescreen. ws6.c reads them (as_load) and gets two pointers per line, name and
+ * They are in the repository PES6-PC-Widescreen-HDAssets, beside PES6-PC-WidescreenPatch. ws6.c reads them (as_load) and gets two pointers per line, name and
  * name_end, both NULL when the file is not there: the game then keeps its own picture. Without the folder or the fonts
  * "High Resolution Menu Assets" is greyed out.
  *

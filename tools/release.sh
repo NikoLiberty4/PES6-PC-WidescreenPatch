@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Make the release ZIPs from build into release (NikoLiberty4 2026-12-28: the pictures apart from the patch, and six variants):
-#   PES6-PC-Widescreen_<version>_Standalone_{Windows,Mac,Linux}.zip   d3d8.dll + core
-#   PES6-PC-Widescreen_<version>_Kitserver_{Windows,Mac,Linux}.zip    widescreen6.dll + core, in the folder kitserver
+#   PES6-PC-WidescreenPatch_<version>_Standalone_{Windows,Mac,Linux}.zip   d3d8.dll + core
+#   PES6-PC-WidescreenPatch_<version>_Kitserver_{Windows,Mac,Linux}.zip    widescreen6.dll + core, in the folder kitserver
 # All are unpacked into the game folder. The patch's DLLs are the same on every system; the Mac ZIPs also have a faster Direct3D
 # (third_party). The HDAssets ZIP is made by tools/release.sh of the repository PES6-PC-Widescreen-HDAssets.
 # Build first (src/ws6/build.sh). The version comes from src/ws6/version.h. Nothing is uploaded.
@@ -15,7 +15,7 @@ V=$(sed -n 's/^#define WS6_PATCH_VERSION "\(.*\)".*/\1/p' $HERE/../src/ws6/versi
 mkdir -p $OUT; T=$(mktemp -d); trap 'rm -rf $T' EXIT
 
 pack() {    # variant, system
-    local n=$1_$2 d=$T/$1_$2 z=$OUT/PES6-PC-Widescreen_${V}_$1_$2.zip p sub conv remove i=2
+    local n=$1_$2 d=$T/$1_$2 z=$OUT/PES6-PC-WidescreenPatch_${V}_$1_$2.zip p sub conv remove i=2
     if [[ $1 = Standalone ]]; then p=$d sub='the game folder, beside PES6.exe' conv=d3d8_dxvk.dll remove='d3d8.dll and widescreen6_core.dll'
     else p=$d/kitserver sub='the kitserver folder' conv=d3d8.dll remove='widescreen6.dll and widescreen6_core.dll in the kitserver folder'; fi
     mkdir -p $p; cp $BUILD/widescreen6_core.dll $p
