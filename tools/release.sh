@@ -3,7 +3,7 @@
 #   PES6-PC-WidescreenPatch_<version>_Standalone_{Windows,Mac,Linux}.zip   d3d8.dll + core
 #   PES6-PC-WidescreenPatch_<version>_Kitserver_{Windows,Mac,Linux}.zip    widescreen6.dll + core, in the folder kitserver
 # All are unpacked into the game folder. The patch's DLLs are the same on every system; the Mac ZIPs also have a faster Direct3D
-# (third_party). The HDAssets ZIP is made by tools/release.sh of the repository PES6-PC-Widescreen-HDAssets.
+# (third_party). The HDAssets ZIP is made by tools/release.sh of the repository PES6-PC-WidescreenPatch-HDAssets.
 # Build first (src/ws6/build.sh). The version comes from src/ws6/version.h. Nothing is uploaded.
 set -e
 HERE=${0:A:h}

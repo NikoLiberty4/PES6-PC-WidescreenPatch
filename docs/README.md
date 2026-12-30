@@ -2,13 +2,13 @@
 
 For someone who reads C but has not worked on this patch before.
 
-> **No game files are included.** You can build and use the patch without them; [one optional file](assets.md#pes-6s-own-match-pictures) comes from your own copy of the game. Its redrawn pictures are in a repository of their own, PES6-PC-Widescreen-HDAssets, which is not published: see [assets.md](assets.md).
+> **No game files are included.** You can build and use the patch without them; [one optional file](assets.md#pes-6s-own-match-pictures) comes from your own copy of the game. Its redrawn pictures are in a repository of their own, PES6-PC-WidescreenPatch-HDAssets, which is not published: see [assets.md](assets.md).
 
 - [menus.md](menus.md): add a menu entry or a settings row, with tested examples
 - [positions.md](positions.md): move or resize something on screen
 - [addresses.md](addresses.md): the memory addresses of the clock, scoreboard, name plates, menus and more, also for projects of your own
 - [Translations](menus.md#translations): where the texts are, in six languages
-- [assets.md](assets.md): the pictures and fonts, in the separate, unpublished repository PES6-PC-Widescreen-HDAssets
+- [assets.md](assets.md): the pictures and fonts, in the separate, unpublished repository PES6-PC-WidescreenPatch-HDAssets
 
 Line numbers move all the time, so these pages name functions and tables. Search for them in `ws6.c`.
 
@@ -20,7 +20,7 @@ The patch never changes `PES6.exe` on disk. Three DLLs do the work while the gam
 |---|---|---|---|
 | Loader: `d3d8.dll` (standalone) or `widescreen6.dll` (Kitserver module) | `loader.c`, `dmx.c` (sound) | Creates the Direct3D device, sets the window and render size, loads the core | Next game start |
 | Core: `widescreen6_core.dll` | `ws6.c`, `translations.h` | All the logic: widescreen, HUD, menus | Next game start; with `LiveReload`, about a second after the file changes |
-| Not a DLL: the folder `widescreen6_assets` | PES6-PC-Widescreen-HDAssets | Redrawn pictures and the custom font, as plain files; [optional](assets.md) | When the core is loaded again, or at the next game start |
+| Not a DLL: the folder `widescreen6_assets` | PES6-PC-WidescreenPatch-HDAssets | Redrawn pictures and the custom font, as plain files; [optional](assets.md) | When the core is loaded again, or at the next game start |
 
 Nearly every change you will want to make is in the core. It changes the game in three ways:
 

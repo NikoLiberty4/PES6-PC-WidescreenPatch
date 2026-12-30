@@ -1,4 +1,4 @@
-/* made by tools/hd_title_font.py of PES6-PC-Widescreen-HDAssets: title_font.png, ASCII 32..126; pen at cell x + TF_X; adv and kern in 1/16 px */
+/* made by tools/hd_title_font.py of PES6-PC-WidescreenPatch-HDAssets: title_font.png, ASCII 32..126; pen at cell x + TF_X; adv and kern in 1/16 px */
 #define TF_H 232
 #define TF_X 12
 #define TF_BASE 162

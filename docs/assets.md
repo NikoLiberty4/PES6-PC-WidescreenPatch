@@ -1,11 +1,11 @@
 # Pictures and fonts
 
-The redrawn pictures and the custom font are not in this repository. They are plain files in the folder `widescreen6_assets` of a repository of their own, **PES6-PC-Widescreen-HDAssets**, which lies beside this one:
+The redrawn pictures and the custom font are not in this repository. They are plain files in the folder `widescreen6_assets` of a repository of their own, **PES6-PC-WidescreenPatch-HDAssets**, which lies beside this one:
 
 ```
 any folder/
-  PES6-PC-WidescreenPatch/      the patch: code, build, install (this repository)
-  PES6-PC-Widescreen-HDAssets/  the pictures, the fonts and the tools that draw them
+  PES6-PC-WidescreenPatch/           the patch: code, build, install (this repository)
+  PES6-PC-WidescreenPatch-HDAssets/  the pictures, the fonts and the tools that draw them
 ```
 
 That repository is not published. Players get the finished folder as a separate ZIP (and the intro video as another), which is not on GitHub; to build and install with the pictures, unpack it and point `WS6_ASSETS` at the folder that contains `widescreen6_assets`.
@@ -20,7 +20,7 @@ That repository is not published. Players get the finished folder as a separate 
 | `src/ws6/build.sh` | Compares the list with the folder and names what is missing or never read |
 | `as_load()` in `ws6.c` | Reads the files when the core is loaded. Each `name` then points to its file's contents, and `name_end` to their end |
 
-`src/ws6/title_font.h` is the one file here written by a tool of PES6-PC-Widescreen-HDAssets (`hd_title_font.py`): it belongs to `title_font.png`, so both change together.
+`src/ws6/title_font.h` is the one file here written by a tool of PES6-PC-WidescreenPatch-HDAssets (`hd_title_font.py`): it belongs to `title_font.png`, so both change together.
 
 The log says what was found: `ASSETS: 173 of 173 files, 35759 KB in 73 ms`, with the names of missing files behind it.
 
@@ -50,8 +50,8 @@ tools/extract_match.py "<game folder>"      # or its dat folder, or an .iso of t
 
 ## Add a picture
 
-1. Put the file in `widescreen6_assets` of PES6-PC-Widescreen-HDAssets.
+1. Put the file in `widescreen6_assets` of PES6-PC-WidescreenPatch-HDAssets.
 2. Add a line to `assets.h`: `ASSET(my_png, "my_picture.png")`
 3. Use it: `gp_decode(my_png, (UINT)(my_png_end - my_png), &w, &h)` returns the pixels, or `NULL` when the picture is not there. Always handle the `NULL`.
 
-How to change one, and which languages have their own: README.md of PES6-PC-Widescreen-HDAssets.
+How to change one, and which languages have their own: README.md of PES6-PC-WidescreenPatch-HDAssets.
