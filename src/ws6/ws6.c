@@ -2656,6 +2656,7 @@ static void lm_wait(LONGLONG due, LONGLONG fq)
         early = max(0.0002, early);
     }
 }
+static void af_forget(void);
 static int lm_run(void)                 /* 0: not our case, the game's limiter */
 {
     static LONGLONG fq;
@@ -3113,6 +3114,7 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
     int down;
     if (opt.show_info) pace(0);
     fm_frame();
+    af_forget();
     fl_rate = opt.enabled && opt.frame_limit > 0 ? (DWORD)opt.frame_limit : *(DWORD *)0x00F83FE8;
     /* start-up loading (top state 2, the logo step with SkipIntroLogos): it takes about the same number of frames
      * either way (123 capped, 137 uncapped), so frames are uncapped there: 3.8 s -> 2.7 s (2026-12-20).
@@ -3365,8 +3367,34 @@ static HRESULT WINAPI h_SetViewport(IDirect3DDevice8 *d, CONST D3DVIEWPORT8 *v)
 static DWORD af_max;                    /* device cap (0 = not read yet) */
 /* level in use: only its own row / ini value (Quality Max forced 16x until 2026-12-25, taken out by NikoLiberty4) */
 static DWORD af_level(void) { return (DWORD)opt.aniso; }
+/* The filter in use is known from the calls that set it (h_SetTextureStageState). Until 2026-12-30 it was read before every draw
+ * call, 2,700 reads a picture (NikoLiberty4). Where the calls do not tell (after a Reset or a state block, and once a picture to
+ * be safe) it is read */
+static HRESULT (WINAPI *o_SetTextureStageState)(IDirect3DDevice8 *, DWORD, D3DTEXTURESTAGESTATETYPE, DWORD);
+static HRESULT (WINAPI *o_ApplyStateBlock)(IDirect3DDevice8 *, DWORD);
+static int af_hooked, af_known, af_new = 1;     /* known: bit per stage; new: something was set since the last look */
+static DWORD af_v[2], af_m[2];                  /* min filter, max anisotropy */
+static HRESULT WINAPI h_SetTextureStageState(IDirect3DDevice8 *d, DWORD st, D3DTEXTURESTAGESTATETYPE s, DWORD v)
+{
+    if (st < 2) {
+        if (s == D3DTSS_MINFILTER) { af_v[st] = v; af_new = 1; }
+        else if (s == D3DTSS_MAXANISOTROPY) { af_m[st] = v; af_new = 1; }
+    }
+    return o_SetTextureStageState(d, st, s, v);
+}
+static void af_forget(void) { af_known = 0; af_new = 1; }
+static HRESULT WINAPI h_ApplyStateBlock(IDirect3DDevice8 *d, DWORD b) { af_forget(); return o_ApplyStateBlock(d, b); }
+static int af_read(IDirect3DDevice8 *d, DWORD st)
+{
+    if (af_hooked && (af_known & 1 << st)) return 1;
+    if (FAILED(IDirect3DDevice8_GetTextureStageState(d, st, D3DTSS_MINFILTER, &af_v[st])) ||
+        FAILED(IDirect3DDevice8_GetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, &af_m[st]))) return 0;
+    af_known |= 1 << st;
+    return 1;
+}
 static void af_apply(IDirect3DDevice8 *d)
 {
+    static DWORD was = ~0u;
     DWORD st, v, want;
     if (!af_max) {
         D3DCAPS8 c;
@@ -3377,20 +3405,20 @@ static void af_apply(IDirect3DDevice8 *d)
     want = af_level();
     want = want && opt.enabled ? (want < af_max ? want : af_max) : 0;
     if (want < 2) want = 0;
+    if (af_hooked && !af_new && want == was) return;
+    was = want;
     for (st = 0; st < 2; st++) {
-        if (FAILED(IDirect3DDevice8_GetTextureStageState(d, st, D3DTSS_MINFILTER, &v))) continue;
+        if (!af_read(d, st)) continue;
+        v = af_v[st];
         if (want && v == D3DTEXF_LINEAR) {
-            DWORD m = 0;
-            IDirect3DDevice8_GetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, &m);
-            if (m != want) IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, want);
+            if (af_m[st] != want) IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, want);
             IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MINFILTER, D3DTEXF_ANISOTROPIC);
         } else if (want && v == D3DTEXF_ANISOTROPIC) {
-            DWORD m = 0;
-            IDirect3DDevice8_GetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, &m);
-            if (m != want) IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, want);
+            if (af_m[st] != want) IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MAXANISOTROPY, want);
         } else if (!want && v == D3DTEXF_ANISOTROPIC)
             IDirect3DDevice8_SetTextureStageState(d, st, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
     }
+    af_new = af_known != 3;
 }
 static unsigned tc_frame;
 static void tc_note(IDirect3DDevice8 *d, const char *kind, DWORD ret, int t, UINT n);
@@ -26011,6 +26039,9 @@ static void core_bind(void)
     o_SetVertexShader = L->o[M_SETVERTEXSHADER];
     o_SetVertexShaderConstant = L->o[M_SETVERTEXSHADERCONSTANT];
     o_SetStreamSource = L->o[M_SETSTREAMSOURCE];
+    af_hooked = L->state->ld_methods >= M_COUNT && L->o[M_SETTEXTURESTAGESTATE] && L->o[M_APPLYSTATEBLOCK];
+    if (af_hooked) { o_SetTextureStageState = L->o[M_SETTEXTURESTAGESTATE]; o_ApplyStateBlock = L->o[M_APPLYSTATEBLOCK]; }
+    af_forget();
 }
 static void core_on_aspect(UINT w, UINT h, const char *why) { core_bind(); set_aspect(w, h, why); }
 
@@ -26127,6 +26158,7 @@ __declspec(dllexport) int ws6_init(WS6_LOADER *ld)
     L->h[M_SETVERTEXSHADER] = h_SetVertexShader;
     L->h[M_SETVERTEXSHADERCONSTANT] = h_SetVertexShaderConstant;
     L->h[M_SETSTREAMSOURCE] = h_SetStreamSource;
+    if (L->state->ld_methods >= M_COUNT) { L->h[M_SETTEXTURESTAGESTATE] = h_SetTextureStageState; L->h[M_APPLYSTATEBLOCK] = h_ApplyStateBlock; }
     fz_hand(0);
     lg("CORE: initialised (%s module, built " __DATE__ " " __TIME__ ")\n", L->ks_module ? "kitserver" : "standalone");
     return 1;
@@ -26134,7 +26166,7 @@ __declspec(dllexport) int ws6_init(WS6_LOADER *ld)
 __declspec(dllexport) void ws6_shutdown(void)
 {
     int i;
-    for (i = 0; i < M_COUNT; i++) L->h[i] = NULL;  /* thunks pass through from now on */
+    for (i = 0; i < (L->state->ld_methods >= M_COUNT ? M_COUNT : M_SETTEXTURESTAGESTATE); i++) L->h[i] = NULL;  /* thunks pass through from now on */
     if (ex_handle) { RemoveVectoredExceptionHandler(ex_handle); ex_handle = NULL; }
     L->on_aspect = NULL;
     fz_sound(0);

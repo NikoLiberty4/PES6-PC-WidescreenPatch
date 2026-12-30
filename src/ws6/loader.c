@@ -123,6 +123,7 @@ static void core_check(void)
     "movl _g_h+" #i "*4, %eax\n\t" "testl %eax, %eax\n\t" "jnz 1f\n\t" "movl _g_o+" #i "*4, %eax\n" \
     "1:\n\t" "jmp *%eax\n"); }
 THUNK(1) THUNK(2) THUNK(3) THUNK(4) THUNK(5) THUNK(6) THUNK(7) THUNK(8) THUNK(9) THUNK(10) THUNK(11)
+THUNK(12) THUNK(13)
 
 typedef HRESULT (WINAPI *PFN_Present)(IDirect3DDevice8 *, CONST RECT *, CONST RECT *, HWND, CONST RGNDATA *);
 static UINT rs_ow, rs_oh, rs_bw, rs_bh;        /* RenderScale: window size and scaled back buffer (0 = off) */
@@ -147,9 +148,9 @@ static HRESULT WINAPI thunk_tcl(IDirect3DDevice8 *d)
     return o_TestCooperativeLevel(d);
 }
 static HRESULT WINAPI thunk_present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *b, HWND w, CONST RGNDATA *r);
-static const int vti[M_COUNT] = {15, 37, 40, 61, 70, 71, 72, 73, 75, 76, 79, 83};
+static const int vti[M_COUNT] = {15, 37, 40, 61, 70, 71, 72, 73, 75, 76, 79, 83, 63, 54};
 static void *const thunks[M_COUNT] = {thunk_present, thunk_1, thunk_2, thunk_3, thunk_4, thunk_5, thunk_6,
-                                      thunk_7, thunk_8, thunk_9, thunk_10, thunk_11};
+                                      thunk_7, thunk_8, thunk_9, thunk_10, thunk_11, thunk_12, thunk_13};
 /* Windows' own d3d8.dll writes SetTexture, SetVertexShader and SetStreamSource (61, 76, 83) into the device's table again at every
  * Reset, and when a state block is recorded (Kitserver, at its start). The hooks there were gone: the game's own letters and
  * pictures at our letters' widths, or a crash, at the first start of all, after a change of resolution and always with Kitserver
@@ -601,6 +602,7 @@ static void loader_setup(HINSTANCE self)
         live_reload = GetPrivateProfileIntA("Debug", "LiveReload", 0, ini) != 0;
     }
     L.state = VirtualAlloc(NULL, sizeof(WS6_STATE), MEM_COMMIT, PAGE_READWRITE);   /* zeroed, never freed */
+    if (L.state) L.state->ld_methods = M_COUNT;
     if (L.state) L.state->ld_ini2 = 1;    /* reads [Graphics] first (ini layout of 2026-12-19) */
     L.o = g_o;
     L.h = g_h;

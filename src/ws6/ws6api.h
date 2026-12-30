@@ -15,7 +15,9 @@
 enum {
     M_PRESENT, M_SETTRANSFORM, M_SETVIEWPORT, M_SETTEXTURE, M_DRAWPRIMITIVE, M_DRAWINDEXEDPRIMITIVE,
     M_DRAWPRIMITIVEUP, M_DRAWINDEXEDPRIMITIVEUP, M_CREATEVERTEXSHADER, M_SETVERTEXSHADER,
-    M_SETVERTEXSHADERCONSTANT, M_SETSTREAMSOURCE, M_COUNT
+    M_SETVERTEXSHADERCONSTANT, M_SETSTREAMSOURCE,
+    M_SETTEXTURESTAGESTATE, M_APPLYSTATEBLOCK,      /* 2026-12-30; only when ld_methods says so */
+    M_COUNT
 };
 
 typedef struct {
@@ -74,7 +76,8 @@ typedef struct {
     DWORD snd_pause;                /* void __cdecl (*)(int on): stops / resumes all sound (0 = older loader), 2026-12-24 */
     WS6_CAMTXT ss_txt5;             /* match Screen Settings: Competition Logo row (row 13) texts, 2026-12-25 */
     short ss_rec_label5[12], ss_rec_value5[12];
-    BYTE spare[0x400 - 4 - 48 - 4 * sizeof(WS6_CAMTXT) - 96 - 48 - 24 - 48 - 48 - 48 - 48 - 48 - 48 - 4 - 4 - 4 - 8 - 8 - 48 - 48 - 4 - 48 - 48 - sizeof(WS6_CAMTXT) - 48 - sizeof(WS6_CAMTXT) - 48];
+    int ld_methods;                 /* how many methods the loader hooks (its M_COUNT; 0 = older loader: the first 12), 2026-12-30 */
+    BYTE spare[0x400 - 4 - 4 - 48 - 4 * sizeof(WS6_CAMTXT) - 96 - 48 - 24 - 48 - 48 - 48 - 48 - 48 - 48 - 4 - 4 - 4 - 8 - 8 - 48 - 48 - 4 - 48 - 48 - sizeof(WS6_CAMTXT) - 48 - sizeof(WS6_CAMTXT) - 48];
 } WS6_STATE;
 
 typedef struct {
