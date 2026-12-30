@@ -25663,12 +25663,21 @@ static int __cdecl video_gate(void)
 }
 /* the movie's place: x0, y0, x1, y1 in pixels at 115F150. The game leaves an eighth of the screen black above and below (a 16:9 movie
  * on a 4:3 screen), so on a 16:9 one it was flat with bars. Now as large as fits in its own shape: the whole of a 16:9 screen, the
- * game's bars on 4:3, bars at the sides on wider ones (NikoLiberty4 2026-12-30) */
+ * game's bars on 4:3, bars at the sides on wider ones (NikoLiberty4 2026-12-30). In pixels of the back buffer: with Borderless or a RenderScale
+ * it is not the size the game knows (405940), and the movie stood in the top left corner (NikoLiberty4 2026-12-31) */
 static void video_rect(void)
 {
     float *r = (float *)0x0115F150, w = (float)((int (__cdecl *)(void))0x00405940)(), h = (float)((int (__cdecl *)(void))0x00405950)();
-    float vw = w, vh = w * 9.0f / 16.0f;
+    float vw, vh;
+    IDirect3DDevice8 *d = *(IDirect3DDevice8 **)0x00F83E68;
+    IDirect3DSurface8 *bb;
+    D3DSURFACE_DESC sd;
+    if (d && SUCCEEDED(IDirect3DDevice8_GetBackBuffer(d, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) {
+        if (SUCCEEDED(IDirect3DSurface8_GetDesc(bb, &sd))) { w = (float)sd.Width; h = (float)sd.Height; }
+        IDirect3DSurface8_Release(bb);
+    }
     if (w < 1 || h < 1) return;
+    vw = w; vh = w * 9.0f / 16.0f;
     if (vh > h) { vh = h; vw = h * 16.0f / 9.0f; }
     r[0] = floorf((w - vw) / 2 + 0.5f); r[2] = w - r[0];
     r[1] = floorf((h - vh) / 2 + 0.5f); r[3] = h - r[1];
@@ -25706,6 +25715,43 @@ static int __cdecl video_state(void)
     if (st == 3 && now - t > 3000) { lg("BOOT: the movie stands still at picture %lu, ended\n", shown); t = now; return 2; }
     return st;
 }
+/* The movie is closed at its end or by a press: 873970 stops the player. Under Wine that can hang for good: the decoder's thread asks
+ * for a free buffer just as the buffers go away, is never woken, and keeps a lock the stop needs (quartz / winegstreamer; NikoLiberty4
+ * 2026-12-31, on a Mac: the last picture stayed). So the stop runs in a thread of its own there. If it is not over after VD_WAIT ms, that player is
+ * left behind as it is (nothing of it may be touched, its memory stays in use) and the game goes on */
+#define VD_WAIT 2000
+static DWORD WINAPI vd_stop(void *g)
+{
+    IUnknown *c = g;
+    ((HRESULT (WINAPI **)(void *))c->lpVtbl)[9](c);         /* IMediaControl::Stop */
+    return 0;
+}
+static void __cdecl video_close(void)
+{
+    static int wine = -1;
+    void *g = *(void **)0x0115F134;
+    HANDLE h;
+    DWORD t = GetTickCount(), w, id;
+    if (wine < 0) wine = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version") != NULL;
+    if (wine && g) {
+        ((void (__cdecl *)(void))0x00873830)();             /* as 873970 does first; a second time it does nothing */
+        if ((h = CreateThread(NULL, 0, vd_stop, g, 0, &id))) {
+            while ((w = GetTickCount() - t) < VD_WAIT && MsgWaitForMultipleObjects(1, &h, FALSE, VD_WAIT - w, QS_SENDMESSAGE) == WAIT_OBJECT_0 + 1) {
+                MSG m;
+                PeekMessageA(&m, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);       /* the player may send to our window */
+            }
+            w = WaitForSingleObject(h, 0);
+            CloseHandle(h);
+            if (w != WAIT_OBJECT_0) {
+                lg("BOOT: the movie player hangs when it is stopped, left behind\n");
+                *(DWORD *)0x0115F130 = *(DWORD *)0x0115F134 = *(DWORD *)0x0115F138 = *(DWORD *)0x0115F13C = *(DWORD *)0x0115F148 = 0;
+                *(BYTE *)0x0115F144 = 1;                    /* as 8738E0: nothing plays */
+                return;
+            }
+        }
+    }
+    ((void (__cdecl *)(void))0x00873970)();
+}
 /* the call of the movie player (88E350) in state 3. It opens the black fader (87BDE0(128)) to be seen and leaves it open, so the
  * start screen stood there at once after the movie; without a movie the fader is still closed and it fades in. Closed again here
  * (NikoLiberty4 2026-12-28: no fade with Skip Intro off) */
@@ -25729,6 +25775,7 @@ static OPATCH opatches[] = {
     {0x0088E3A9, 5, {0xE8,0xA2,0x5F,0xFE,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_open */
     {0x0088E4BB, 5, {0xE8,0xE0,0x54,0xFE,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_state */
     {0x00661496, 5, {0xE8,0xB5,0xCE,0x22,0x00}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_play */
+    {0x0088E4D8, 5, {0xE8,0x93,0x54,0xFE,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_close */
     {0x00661538, 4, {0x01,0x14,0x66,0x00}, {0x1F,0x14,0x66,0x00}, &opt.skip_demo},
     {0x009D8A65, 2, {0x7C,0x29}, {0xEB,0x29}, &opt.skip_video},
  /* UnlockShop: 9CC510(id) "is shop item id unlocked" (bit id of the bit array at the start of the save
@@ -25756,6 +25803,7 @@ static void opt_patches(void)
         *(DWORD *)(opatches[2].new_ + 1) = (DWORD)video_open - (opatches[2].va + 5);
         *(DWORD *)(opatches[3].new_ + 1) = (DWORD)video_state - (opatches[3].va + 5);
         *(DWORD *)(opatches[4].new_ + 1) = (DWORD)video_play - (opatches[4].va + 5);
+        *(DWORD *)(opatches[5].new_ + 1) = (DWORD)video_close - (opatches[5].va + 5);
         for (i = 0; i < sizeof opatches / sizeof *opatches; i++)
             if (IsBadReadPtr((void *)opatches[i].va, opatches[i].n) ||
                 (memcmp((void *)opatches[i].va, opatches[i].old, opatches[i].n) &&
