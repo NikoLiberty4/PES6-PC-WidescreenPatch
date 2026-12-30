@@ -8,6 +8,8 @@ Pro Evolution Soccer 6 on today's screens: modern resolutions, any aspect ratio,
 
 > **In development.** This is an unofficial fan project, not affiliated with or endorsed by KONAMI. You need your own copy of the PC game.
 
+> **No new game content.** Team names, player names, emblems, kits, balls, boots, stadiums and all other 3D models are the ones in your copy of the game. This patch does not change or update any of them. If you want current teams or other content, you need additional mods; see [Compatibility](#compatibility) before you combine them.
+
 ## No more settings.exe
 
 The original game can only change its display and controller settings in `settings.exe`, a separate program you have to run before you play. **With this patch you can forget about it:**

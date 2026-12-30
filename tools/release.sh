@@ -81,6 +81,11 @@ Sound
 -----
 Under Wine and Proton the patch replaces the sound effects engine of the game by itself. No winetricks are needed for it."
         print -r -- "
+No new game content
+-------------------
+This patch does not change team names, player names, emblems, kits, balls, boots, stadiums or other 3D models: you see the ones in
+your copy of the game. For current teams or other content you need additional mods.
+
 Compatibility
 -------------
 It is not guaranteed that this patch works together with other PES 6 patches or mods. Keep a copy of your game folder.
