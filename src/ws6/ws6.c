@@ -68,6 +68,7 @@ static unsigned cam_live_fr = 0x80000000u;    /* frame of the last live-play cam
 static unsigned cam_ko_fr = 0x80000000u;      /* ... of the last kick-off intro one */
 static unsigned cam_ck_fr = 0x80000000u;      /* ... of the camera behind the taker of a corner */
 static void stad_tick(void);
+static void s60_tick(void);
 static void ck_tick(void);
 static void cpow_log(void);
 static void cg_tick(void);
@@ -578,6 +579,7 @@ static struct {
     int highres;        /* [Assets] HighResolutionMenuAssets: 0 = original look (all redrawn assets and the custom font off), 1 = each its own setting */
     int sharp_icons;    /* [Assets] SharpIcons: the menu icon sheet (Player Settings figures, '!' bubbles, triangle) from a built-in 4x sheet (2026-12-20) */
     int sharp_badges;   /* [Assets] SharpBadges: player position badges (CF, GK, ...) from a built-in 4x sheet (2026-12-20) */
+    int scene60;        /* [Match] EntranceScenes60: 1 = the scenes before the kick-off at 60 pictures a second (s60_tick) */
     int keep_hud;       /* [Experimental] ContinuousScoreboard (experimental): clock and score stay on screen during the cut-ins of a match */
     int max_detail;     /* [Widescreen] MaxDetail: Quality "Max" (settings.dat stays High): players always use their
                          * most detailed model, every camera shows the 3D crowd (2026-12-13) */
@@ -663,9 +665,9 @@ static void style_apply(void)
     opt.score_left = opt.names = opt.bar_number = opt.modern;
     opt.teams = opt.modern ? 2 : 0;
 }
-/* is the match's HUD laid out by us? On every screen wider than 4:3, and at 4:3 (and 5:4) with Modern too, which has no other layout:
- * its board was left out there while the name bars and initials were already Modern's (NikoLiberty4 2026-12-28). Classic at 4:3 is the game's own */
-static int hud_w(void) { return g_k < 1.0f || (opt.modern && opt.enabled && *(DWORD *)0x03BECC60 == 8); }
+/* is the match's HUD laid out by us? On every screen wider than 4:3, and in a match at 4:3 (and 5:4) too: Modern has no other layout
+ * (NikoLiberty4 2026-12-28), Classic gets the same 32 px margins and outlines as on wide screens (NikoLiberty4 2026-12-30) */
+static int hud_w(void) { return g_k < 1.0f || (opt.enabled && *(DWORD *)0x03BECC60 == 8); }
 static const char *style_text(void) { return tx(opt.style && style_ok() ? T_STYLE_MODERN : T_STYLE_CLASSIC); }   /* shown */
 /* in the ini: always English */
 static const char *style_name(void) { return opt.style ? "Modern" : "Classic"; }
@@ -769,7 +771,7 @@ static int first_run;      /* the ini was just created: first launch (first_run_
  * functions take such a line for a key and respace it when they save) and no meaning in empty lines (they are dropped);
  * every key has its default in the comment. After a change here raise INI_VERSION and IniVersion at the end: existing files
  * are then written again with the user's values */
-#define INI_VERSION 27
+#define INI_VERSION 29
 /* [Graphics] ExtraResolutions of a new ini (NikoLiberty4 2026-12-28; until then 16:9 and 16:10 sizes in res_list, unseen): 16:9, 16:10,
  * 21:9, 32:9 */
 #define RES_DEFAULT \
@@ -928,6 +930,9 @@ static const char ini_default[] =
     "; Length of an Exhibition match in minutes: 5 to 15, 20, 25 or 30. Counts from the next match.\r\n"
     "; In the game: Match Time. (default 10)\r\n"
     "Time = 10\r\n"
+    "; The scenes before the kick-off (tunnel, line-up, warm-up) at 60 pictures a second, at the same speed. 0: 30 as in the original game,\r\n"
+    "; for a slow device. Counts from the next entrance. (default 1)\r\n"
+    "EntranceScenes60 = 1\r\n"
     "\r\n"
     "[Menus]\r\n"
     "; ---------- Menus, loading screens and Edit mode ----------\r\n"
@@ -1058,7 +1063,7 @@ static const char ini_default[] =
     "; F9 or L3 + R3 stops the whole game, the same again goes on. F10 lets one frame through while it is stopped. (default 0)\r\n"
     "FreezeFrame = 0\r\n"
     "; Layout of this file. The patch uses it to bring an older file up to date: do not change it\r\n"
-    "IniVersion = 27\r\n";
+    "IniVersion = 29\r\n";
 
 static float parse_aspect(const char *v)
 {
@@ -1152,6 +1157,7 @@ static const char *const ini_moved[][4] = {     /* key, old section, new section
     {"BirdsEye", "Camera", "CameraZoom", 0}, {"Player", "Camera", "CameraZoom", 0},
     {"Vertical", "Camera", "CameraZoom", "VerticalClose"}, {"Vertical", "Camera", "CameraZoom", "VerticalNormal"},
     {"Vertical", "Camera", "CameraZoom", "VerticalFar"}, {"FrameRateCap", "Widescreen", "-", 0}, {"ColourVision", "Graphics", "Graphics", "ColourBlindnessMode"},
+    {"EntranceScenes60", "Experimental", "Match", 0},     /* 2026-12-30 only */
     {"GoalScoreboard", "HUD", "-", 0}, {"NamePlateStyle", "HUD", "HUD", "PresentationStyle"},
     {"UnlockShop", "Cheats", "Debug", 0},
 };
@@ -1432,6 +1438,7 @@ static void ini_load(void)
     opt.crossfade_ms = ini_int("Experimental", "CrossfadeTime", 500, ini_path);
     if (opt.crossfade_ms < 100) opt.crossfade_ms = 100;
     if (opt.crossfade_ms > 3000) opt.crossfade_ms = 3000;
+    opt.scene60 = ini_int("Match", "EntranceScenes60", 1, ini_path) != 0;
     opt.keep_hud = ini_int("Experimental", "ContinuousScoreboard", 0, ini_path) != 0;
     opt.sharp_radar = ini_int("Assets", "SharpRadar", 1, ini_path) != 0;
     opt.sharp_cursor = ini_int("Assets", "SharpCursor", 1, ini_path) != 0;
@@ -1759,6 +1766,7 @@ static void ini_save(void)
     ini_put("Experimental", "Crossfade", opt.crossfade);
     ini_put("Experimental", "CrossfadeTime", opt.crossfade_ms);
     ini_put("Experimental", "ContinuousScoreboard", opt.keep_hud);
+    ini_put("Match", "EntranceScenes60", opt.scene60);
     ini_put(S_GFX, "Contrast", opt.contrast);
     ini_put(S_GFX, "Saturation", opt.saturation);
     ini_put(S_GFX, "Hue", opt.hue);
@@ -2576,6 +2584,7 @@ static void fl_timer(int on)
  * 11631C4 = 2) and the main loop then runs the logic ONCE per picture (41167D: the catch-up pass is only for 1), each pass worth two
  * steps (their timers and animation speeds are divided / multiplied by the 2 they keep: 3A65AA2, 10C8FF0). An option Replays60 asked
  * for one step per picture there: 60 passes, the intro at twice the speed (NikoLiberty4 2026-12-27), so it is gone. Replays run at 60 anyway.
+ * For the scenes before the kick-off s60_tick does it with everything that needs halving ([Match] EntranceScenes60).
  * lp_step counts the passes: a SCENE30 line per such stretch shows them, 30 a second is right */
 #define lp_asked (*(DWORD *)0x011631C4)
 static unsigned lp_n;
@@ -3115,6 +3124,7 @@ static HRESULT WINAPI h_Present(IDirect3DDevice8 *d, CONST RECT *a, CONST RECT *
     }
     fl_timer(opt.enabled);      /* at 60 too since 2026-12-26: Windows' own tick is up to 15.6 ms */
     lp_tick();
+    s60_tick();
     dt_tick();
     st_tick(); cur_w_set();
     stad_tick();
@@ -3839,7 +3849,7 @@ static void log_layer(CONST void *data)
 static const DWORD marker_uv[] = {0x067001B0, 0x078009C0};
 /* 0 = no marker, else 1 + index in marker_uv (1 = triangle, 2 = player number), 3 = the arrow at the picture's edge (up, right,
  * left cells beside the triangle's) that stands for the triangle while the player is out of sight. Unknown here until
- * 2026-12-24, it was taken for a pause menu piece, moved out and never seen: the number stood there alone */
+ * 2026-12-24, it was taken for a pause menu piece, moved out and never seen: the number stood there alone. 4 = the number of player 2 to 8 */
 static int is_marker(CONST void *data)
 {
     DWORD sprite = ((DWORD *)((BYTE *)data - 0x24))[0x98 / 4], uv;
@@ -3848,6 +3858,8 @@ static int is_marker(CONST void *data)
     uv = *(DWORD *)(sprite + 0xD8);
     for (i = 0; i < sizeof marker_uv / sizeof *marker_uv; i++) if (uv == marker_uv[i]) return i + 1;
     if (uv == 0x06700290 || uv == 0x06700370 || uv == 0x06700450) return 3;
+    /* the numbers of players 2 to 8 (cells of 11 texels after the "1", game table B91FE8): until 2026-12-30 only the "1" was known */
+    if (uv >> 16 == 0x0780 && (uv & 0xFFFF) >= 0xA70 && (uv & 0xFFFF) < 0xF30) return 4;
     return 0;
 }
 static void marker_fix(void *data, UINT stride)
@@ -9414,8 +9426,10 @@ static IDirect3DBaseTexture8 *hd_swap(IDirect3DDevice8 *d, IDirect3DBaseTexture8
     if (e->gen == -1 || e->gen == -3 || e->gen == -4 || e->gen == -5 || e->gen == -6 || e->gen == -7 || e->gen == -8 || e->gen == -9 || e->gen <= -100) {
         /* built-in sheets in two sizes (NikoLiberty4 2026-12-20): 4x for high resolutions, 2x for low ones. Chosen by the game's
          * render target height (the 2D is drawn there, then scaled to the window): at 1024 a menu icon texel covers
-         * about 2.5 pixels, so a 4x sheet would be shrunk (no mipmaps: shimmer); above 1200 the 4x one */
-        int four = *(int *)0x00F83FE4 > 1200, j;
+         * about 2.5 pixels, so a 4x sheet would be shrunk (no mipmaps: shimmer); above 1200 the 4x one. The UI parts
+         * (panel corners, button ends) are stretched, 2.4 x 2.8 pixels a texel at 1080: 4x from 1000 lines on (NikoLiberty4
+         * 2026-12-30: soft edges) */
+        int four = *(int *)0x00F83FE4 > (e->gen == -6 ? 999 : 1200), j;
         if (e->gen == -8 ? !opt.highres : e->gen != -1 ? !opt.sharp_icons : !opt.sharp_badges) return NULL;
         if (e->st && e->var != (four ? 4 : 2)) {               /* resolution changed: load the other size */
             if (e->hi) IDirect3DTexture8_Release(e->hi);
@@ -9676,7 +9690,8 @@ static void hud_text(float *ct, float *cs, int li, int dib_base)
                                                   * of the picture's height at UI Scale 100 (NikoLiberty4 2026-12-27: the same everywhere) */
 #define CLK_OL 2.6f                              /* the clock and score, and what goes with them: as the big score of the Result page (NikoLiberty4 2026-12-27; measured) */
 #define CUR_OL 1.7f                              /* the player cursor's name and number: as its triangle's outline (CT_OL; NikoLiberty4 2026-12-27) */
-#define HO_R 3.4f                                /* 2.3 at 90% hardly showed */
+#define HO_R 1.5f                                /* the part of it in the sheet. 3.4 until 2026-12-30: a digit has 3 pixels free at its sides, so its outline
+                                                  * was cut flat there (the 0; found by NikoLiberty4). The rest is drawn round the sprite (ol_more) */
 #define HO_A 1.0f
 #define HO_CUR 3.3f                              /* the cursor's number: CUR_OL in pixels of the 4x picture */
 static float ho_at(const float *f, int w, int h, int x, int y, float r)
@@ -9699,6 +9714,28 @@ static float ho_at(const float *f, int w, int h, int x, int y, float r)
         if (v > m) m = v;
     }
     return m;
+}
+static float cur_ink[8];                         /* where the middle of each drawn number 1..8 is, in texels of the 256 sheet; 0 = the game's own numbers */
+/* the cursor's number: the letter itself over the triangle's tip (NikoLiberty4 2026-12-30: the "1" stood to the right of it, as
+ * only its cell was centred). Not beside an edge arrow, where the game puts the number to the side */
+static void cur_num_mid(void *data, UINT stride, float tip_x)
+{
+    float x0 = 1e9f, x1 = -1e9f, u0 = 1e9f, u1 = -1e9f, c, dx;
+    int i, n;
+    for (i = 0; i < 4; i++) {
+        const float *f = (const float *)((BYTE *)data + i * stride);
+        if (f[0] < x0) x0 = f[0];
+        if (f[0] > x1) x1 = f[0];
+        if (f[5] < u0) u0 = f[5];
+        if (f[5] > u1) u1 = f[5];
+    }
+    u0 *= 256; u1 *= 256;
+    n = (int)floorf(((u0 + u1) / 2 - 157) / 11);
+    if (n < 0 || n > 7 || cur_ink[n] <= 0 || u1 - u0 < 1 || fabsf((x0 + x1) / 2 - tip_x) > (x1 - x0) / 2) return;
+    c = x0 + (cur_ink[n] - u0) / (u1 - u0) * (x1 - x0);
+    dx = tip_x - c;
+    if (fabsf(dx) > (x1 - x0) / 2) return;
+    for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += dx;
 }
 static void hud_cursor_digits(DWORD *buf, const BYTE *src, int pitch)
 {
@@ -9738,6 +9775,15 @@ static void hud_cursor_digits(DWORD *buf, const BYTE *src, int pitch)
         tcx = (g0[i] + g1[i]) / 2.0f * 4 - RX0;
         room = (g1[i] - g0[i]) * 4 + 8.0f;
         if ((gx1 - gx0 + 1) * sx > room) sx = room / (gx1 - gx0 + 1);
+        if (i < 8) {
+            float mid = tcx;
+            if (!i) {                                   /* the "1": its weight, not its box (the flag on the left pushed the stem to the right) */
+                float m = 0, s = 0;
+                for (y = gy0; y <= gy1; y++) for (x = gx0; x <= gx1; x++) { float a = (float)(fc_bits[y * FC_DIB + x] & 0xFF); m += a; s += a * (x + 0.5f); }
+                if (m > 0) mid += (s / m - ccx) * sx;
+            }
+            cur_ink[i] = (mid + RX0) / 4;
+        }
         for (y = 0; y < RH; y++) for (x = 0; x < RW; x++) {
             float fx = ccx + (x + 0.5f - tcx) / sx - 0.5f, fy = gy0 + (y + RY0 + 0.5f - 121 * 4) / sy - 0.5f, ax, ay, v;
             int ix = (int)floorf(fx), iy = (int)floorf(fy);
@@ -9774,6 +9820,7 @@ static IDirect3DTexture8 *hud_build(IDirect3DDevice8 *d, const BYTE *src, int pi
     int zx0 = 0, zy0 = 0, zx1 = 0, zy1 = 0, em = 0, base, sb = 0, ol = !opt.modern;    /* ol: thin outline, no shadow */
     float sxw = opt.font_width / 100.0f;
     if (!buf) return NULL;
+    memset(cur_ink, 0, sizeof cur_ink);
     hud_lang(src, pitch);
     for (i = 0; i < 10; i++) { cx0[i] = 87 + 10 * i; cx1[i] = 97 + 10 * i; }
     cx0[10] = 186; cx1[10] = 192; cx0[11] = 194; cx1[11] = 201;
@@ -11817,12 +11864,13 @@ static int pd_draw(IDirect3DDevice8 *d, CONST void *data)
 /* ---- Player cursor triangle at 2x (NikoLiberty4 2026-12-19) -----------------------------------------------------------------
  * The cursor above the controlled player is the icon sheet's cell 27..41 x 103..118 (a grey down triangle, the player
  * colour comes from the vertex colour), drawn ~3x enlarged. It is drawn from ct_tex instead: the same triangle as a
- * shape at 2x (texels: top edge y 105 from x 28.7 to 38.3, tip 33.5 / 115.4; light from the top left: 1.0 at the top
- * to 0.55 at the tip, the top and right edges darker 1 texel wide, as the game's pixels) */
+ * shape at 4x (texels: top edge y 105 from x 28.7 to 38.3, tip 33.5 / 115.4), coloured as on the Player Settings page */
 static IDirect3DTexture8 *ct_t[4];       /* down; then the arrows at the picture's edge: up, right, left (NikoLiberty4 2026-12-27: they were the game's own small picture) */
 /* its outline (NikoLiberty4 2026-12-24: better seen on the pitch; white first, then black; the colour is the vertex colour): the shape CT_OL texels bigger all round,
  * drawn before the triangle; no drop shadow since 2026-12-25 (NikoLiberty4: the outline is enough) */
 #define CT_OL 0.8f
+#define CT_RIM 0.35f     /* the rim's part inside the game's triangle; CT_OL of it lies outside */
+#define CT_DARK 0.52f    /* its shade of the player's colour */
 static IDirect3DTexture8 *ct_o[4];
 static IDirect3DDevice8 *ct_dev;
 static void ct_release(void)
@@ -11847,7 +11895,6 @@ static IDirect3DTexture8 *ct_make(IDirect3DDevice8 *d, int k)
     static const float P[4][6] = {{28.7f, 105.0f, 38.3f, 105.0f, 33.5f, 115.4f}, {38.3f, 115.0f, 28.7f, 115.0f, 33.5f, 104.6f},
                                   {30.0f, 116.3f, 30.0f, 104.7f, 38.4f, 110.5f}, {38.0f, 104.7f, 38.0f, 116.3f, 28.6f, 110.5f}};
     const float Ax = P[k][0], Ay = P[k][1], Bx = P[k][2], By = P[k][3], Cx = P[k][4], Cy = P[k][5];
-    const float bx0 = Ax < Cx ? (Ax < Bx ? Ax : Bx) : (Cx < Bx ? Cx : Bx), by0 = Ay < Cy ? (Ay < By ? Ay : By) : (Cy < By ? Cy : By);
     IDirect3DTexture8 *ct_tex, *ct_otex;
     D3DLOCKED_RECT lr, lo;
     int x, y, sx, sy;
@@ -11859,7 +11906,7 @@ static IDirect3DTexture8 *ct_make(IDirect3DDevice8 *d, int k)
     if (FAILED(IDirect3DTexture8_LockRect(ct_tex, 0, &lr, NULL, 0))) { IDirect3DTexture8_Release(ct_tex); IDirect3DTexture8_Release(ct_otex); return NULL; }
     if (FAILED(IDirect3DTexture8_LockRect(ct_otex, 0, &lo, NULL, 0))) { IDirect3DTexture8_UnlockRect(ct_tex, 0); IDirect3DTexture8_Release(ct_tex); IDirect3DTexture8_Release(ct_otex); return NULL; }
     for (y = 0; y < T; y++) for (x = 0; x < T; x++) {
-        float a = 0, cs = 0, ol = 0;
+        float cs = 0, ol = 0;
         for (sy = 0; sy < SS; sy++) for (sx = 0; sx < SS; sx++) {
             float px = 27 + (x + (sx + 0.5f) / SS) / S, py = 103 + (y + (sy + 0.5f) / SS) / S;
             float bs = (Bx - Ax) * (py - Ay) - (By - Ay) * (px - Ax);        /* the inner side of the base */
@@ -11869,20 +11916,19 @@ static IDirect3DTexture8 *ct_make(IDirect3DDevice8 *d, int k)
             /* inside: below the top edge and on the inner side of both slanted edges */
             float l = (Cx - Ax) * (py - Ay) - (Cy - Ay) * (px - Ax), r = (Bx - Cx) * (py - Cy) - (By - Cy) * (px - Cx);
             float dt, dl, dr, sh;
-            if (bs < 0 || l > 0 || r > 0) continue;
+            if (bs < 0 || l > 0 || r > 0) {
+                if (ct_seg(px, py, Ax, Ay, Bx, By) < CT_OL || ct_seg(px, py, Ax, Ay, Cx, Cy) < CT_OL || ct_seg(px, py, Bx, By, Cx, Cy) < CT_OL) cs += CT_DARK;
+                continue;
+            }
             dt = ct_seg(px, py, Ax, Ay, Bx, By); dl = ct_seg(px, py, Ax, Ay, Cx, Cy); dr = ct_seg(px, py, Bx, By, Cx, Cy);
-            /* light from the top left, dark rims: the base, and the slanted edge on the lower / right side */
-            sh = k ? 1.05f - 0.60f * (px - bx0 + py - by0) / 20.0f : 1.0f - 0.45f * (py - Ay) / (Cy - Ay);
-            if (sh > 1) sh = 1;
-            if (k == 1 || k == 2) { float q = dl; dl = dr; dr = q; }
-            if (dt < 1) sh *= 0.29f + 0.71f * dt;       /* dark top rim */
-            if (dr < 1) sh *= 0.40f + 0.60f * dr;       /* darker right edge */
-            if (dl < 0.6f) sh *= 0.60f + 0.40f * dl / 0.6f;
-            a += 1; cs += sh;
+            /* as on the Player Settings page (menu_icons_4x.png; NikoLiberty4 2026-12-30; before: shaded to dark, black outline): one even
+             * colour, a slightly darker bevel, and round it a rim in half the colour, which takes the outline's place */
+            dt = dt < dl ? dt : dl; dt = dt < dr ? dt : dr;
+            sh = dt < CT_RIM ? CT_DARK : dt < CT_RIM + 1.1f ? 0.87f : 1.0f;
+            cs += sh;
         }
-        ta[y][x] = a / (SS * SS);
-        tc[y][x] = a > 0 ? cs / a : 0;
-        oa[y][x] = ol / (SS * SS);
+        ta[y][x] = oa[y][x] = ol / (SS * SS);
+        tc[y][x] = ol > 0 ? cs / ol : CT_DARK;
     }
     for (y = 0; y < T; y++) for (x = 0; x < T; x++) {
         DWORD c;
@@ -11967,7 +12013,7 @@ shape:
         f[6] = (f[6] * 128 - 103) * 2 / 32.0f;
     }
     IDirect3DDevice8_GetTexture(d, 0, &t0);
-    {
+    if (!opt.sharp_cursor) {            /* the game's own triangle: black round it */
         BYTE w[4 * 28];
         memcpy(w, v, sizeof w);
         for (i = 0; i < 4; i++) *(DWORD *)(w + i * 28 + 16) &= 0xFF000000;
@@ -14363,7 +14409,7 @@ static void nm_outline(IDirect3DDevice8 *d, CONST void *data)
     px_outline(d, data, CUR_OL * *(int *)0x00F83FE4 / 1024.0f * opt.hud_scale * 0.01f);
 }
 /* The clock and score (Classic): their letters come from the HUD sheet (hud_build) with a thin outline of their
- * own (HO_R), for which the sheet has no more room. The rest up to CLK_OL goes round the sprite as it is
+ * own (HO_R), as wide as the sheet has room for. The rest up to CLK_OL goes round the sprite as it is
  * drawn (NikoLiberty4 2026-12-27). It stays clear of the letter before it: a cell keeps 3 pixels of the 4x picture free at its sides */
 static void ol_more(IDirect3DDevice8 *d, CONST void *data)
 {
@@ -15247,7 +15293,7 @@ static void intro_box(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD
     ib_hit = 0;
     if (ret == 0x0088348C || ret == 0x00883021) { ib_n = 0; return; }     /* the pass is over */
     if (ib_fr != frame_no) { ib_fr = frame_no; ib_n = 0; }
-    if (g_k >= 1.0f || t != D3DPT_TRIANGLESTRIP || (ret != 0x0095CEE1 && (ret != 0x0095E106 || !ib_n))) return;
+    if (!opt.enabled || t != D3DPT_TRIANGLESTRIP || (ret != 0x0095CEE1 && (ret != 0x0095E106 || !ib_n))) return;
     if (ret == 0x0095CEE1 ? stride != 28 || (n != 4 && n != 6) : stride < 20 || stride > 64 || n != 2) return;
     for (i = 0; i < nv; i++) {
         const float *p = (const float *)((const BYTE *)data + i * stride), *q = (const float *)((const BYTE *)p + stride - 8);
@@ -15275,7 +15321,8 @@ static void intro_box(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD
     }
     ib_hit = 1;
     dx = hud_edge(1) - (RT_W * 0.5f + (1741.0f - 1024.0f) * u);
-    if (dx <= 0) return;
+    /* 4:3: the game's place is 17 px from the edge, so it goes in (NikoLiberty4 2026-12-30); not the page still waiting outside */
+    if (dx == 0 || (dx < 0 && (k >= 8 || ib[k].x0 >= RT_W * 0.5f + 767.0f * u))) return;
     for (i = 0; i < nv; i++) *(float *)((BYTE *)data + i * stride) += dx;
     ef_skip_next = 1;
 }
@@ -15606,6 +15653,36 @@ static void home_away(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD
         p[0] = ax + (p[0] - ax) * 0.8f;
         p[1] = by + 205.7f * h + (p[1] - by - 203.0f * h) * 0.8f;
     }
+}
+/* Player Settings > Cursor Display: the number over the middle of its triangle (NikoLiberty4 2026-12-30: the "1" stood to the left).
+ * The game centres the letter's advance, 4.45 of its cell's texels from the left, on the triangle; here the drawn digit's own
+ * middle goes there: of its weight for the "1", as on the pitch (cur_num_mid), of its box for the others */
+static void ps_digit(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD ret)
+{
+    FCACHE *c;
+    const FPLACE *g;
+    float x0 = 1e9f, x1 = -1e9f, m = 0, s = 0, b0 = 1e9f, b1 = -1, dx, w;
+    int i, x, y;
+    if (ret != 0x0095E106 || t != D3DPT_TRIANGLESTRIP || n != 2 || stride != 24 || !opt.sharp_font || ps_seen == ~0u || frame_no - ps_seen > 2) return;
+    g = fc_glyph_at(cur_tex, data, stride, 4, &c);
+    if (!g || g->code < '1' || g->code > '8' || !c->buf || g->x1 <= g->x0) return;
+    for (y = g->y0 * FS; y < g->y1 * FS; y++) for (x = g->x0 * FS; x < g->x1 * FS; x++) {
+        float a = (float)(c->buf[y * c->w * FS + x] >> 24);
+        if (a < 32) continue;
+        m += a; s += a * (x + 0.5f);
+        if (x < b0) b0 = (float)x;
+        if (x + 1 > b1) b1 = (float)(x + 1);
+    }
+    if (m <= 0) return;
+    for (i = 0; i < 4; i++) {
+        const float *q = (const float *)((const BYTE *)data + i * stride);
+        if (q[0] < x0) x0 = q[0];
+        if (q[0] > x1) x1 = q[0];
+    }
+    w = (float)(g->x1 - g->x0);
+    dx = (4.45f - ((g->code == '1' ? s / m : (b0 + b1) / 2) / FS - g->x0)) * (x1 - x0) / w;
+    if (fabsf(dx) > (x1 - x0) / 4) return;
+    for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += dx;
 }
 #define PB_IS(a, b) (fabsf((a) - (b)) < 0.0008f)
 /* The menus' boxes with a light round outline (Back / OK, Random / All Clear, the lists; NikoLiberty4 2026-12-26): the game lays a plain
@@ -16641,6 +16718,7 @@ static HRESULT WINAPI h_DrawPrimitiveUP(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t,
     intro_box(t, n, (void *)data, stride, RET);
     list_box(t, n, (void *)data, stride, RET);
     home_away(t, n, (void *)data, stride, RET);
+    ps_digit(t, n, (void *)data, stride, RET);
     if (p_badge(d, t, n, data, stride, RET)) return D3D_OK;
     if (num_tab(d, t, n, data, stride, RET)) return D3D_OK;
     ml_lamp(t, n, (void *)data, stride, RET);
@@ -17510,7 +17588,7 @@ static float hb_tl, hb_tr, hb_bl, hb_br;            /* this frame: clock left, s
 static float hb_ptl, hb_ptr, hb_pbl, hb_pbr;        /* last frame's */
 /* where the clock / score were last drawn (they are hidden in replays): the replay sponsor rectangle and the "Replay"
  * text line up with them (NikoLiberty4 2026-12-19) */
-static float rp_cl = 1e9f, rp_ct, rp_cb, rp_sr = -1e9f;  /* clock left, top, bottom; score right (final) */
+static float rp_cl = 1e9f, rp_ct, rp_cb;  /* clock left, top, bottom (final) */
 static float hb_ty0 = 1e9f, hb_ty1 = -1e9f;
 static float hb_why[2][5];   /* debug: the piece that set this frame's clock left / score right: x0 x1 y0 y1 id */            /* this frame: clock top / bottom (final) */
 static unsigned rp_ad_frame = ~0u;                      /* frame the sponsor rectangle was drawn */
@@ -17607,7 +17685,6 @@ static void hb_tick(void)
     }
     hb_ptl = hb_tl; hb_ptr = hb_tr; hb_pbl = hb_bl; hb_pbr = hb_br;
     if (hb_ptl < 1e8f && hb_ty0 < 1e8f) { rp_cl = hb_ptl + hb_dx(-1); rp_ct = hb_ty0; rp_cb = hb_ty1; }
-    if (hb_ptr > -1e8f) rp_sr = hb_ptr + hb_dx(1);
     hb_ty0 = 1e9f; hb_ty1 = -1e9f;
     hb_tl = hb_bl = 1e9f; hb_tr = hb_br = -1e9f;
 }
@@ -19870,9 +19947,10 @@ static HRESULT dpup_inner(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST
         } else if (hud_w() && !GAME_PAUSED && RET == 0x0095E106 && stride == 24 && n == 2 && t == D3DPT_TRIANGLESTRIP && dt_piece(d, (void *)data, x0, x1, y0, y1))
             return D3D_OK;
     }
-    if (RET == 0x0095AA91 && stride == 28 && t == D3DPT_TRIANGLESTRIP && n == 2 && hud_w()) {
+    if (RET == 0x0095AA91 && stride == 28 && t == D3DPT_TRIANGLESTRIP && n == 2) {
         /* the replay / highlights sponsor rectangle (Canon, top right): hidden with ReplaySponsor 0 (NikoLiberty4 2026-12-19;
-         * in highlights it is not on the HUD layer, so it is caught here, before the layer checks) */
+         * in highlights it is not on the HUD layer, so it is caught here, before the layer checks).
+         * On 4:3 screens too (NikoLiberty4 2026-12-30: still there at 1024x768) */
         float y1 = -1e9f, x0 = 1e9f;
         UINT i;
         for (i = 0; i < 4; i++) {
@@ -20476,7 +20554,7 @@ static HRESULT dpup_inner(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST
             if (mk == 2 && *(BYTE *)0x00D537FB == 3) return D3D_OK;
             /* cur_scale: both marker pieces scale around the triangle's tip, which points at the player.
              * The triangle is always drawn right before its number (log 2026-12-11). */
-            static float tip_x, tip_y;
+            static float tip_x, tip_y, tri_x;      /* tri_x: the drawn triangle's middle, half a texel left of its 14-texel cell's (33.5 in 27..41) */
             hud_layer = layer;              /* the layer holding the marker is the match HUD */
             hud_frame = frame_no;
             /* no marker_fix since the real hor+ projection (2026-12-12): the game's marker position already
@@ -20489,13 +20567,16 @@ static HRESULT dpup_inner(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST
                     tip_x += v[0] * 0.25f;
                     if (v[1] > tip_y) tip_y = v[1];
                 }
+                tri_x = tip_x - fabsf(*(float *)data - tip_x) * 2 / 28 * CUR_SC;
             }
             if (mk == 3) {                  /* around its middle, its number too */
                 int i;
                 tip_x = tip_y = 0;
                 for (i = 0; i < 4; i++) { tip_x += *(float *)((BYTE *)data + i * stride) * 0.25f; tip_y += *(float *)((BYTE *)data + i * stride + 4) * 0.25f; }
+                tri_x = tip_x;
             }
             cur_scale((void *)data, stride, tip_x, tip_y);
+            if (mk == 2 || mk == 4) cur_num_mid((void *)data, stride, tri_x);
         } else if (!sx_piece && pause_sprite(RET, layer, data, stride)) {
             if (pause_offscreen(data, stride, 4)) return D3D_OK;   /* the off-screen copy */
             int moved = opt.pause_menu && hud_w();
@@ -20625,14 +20706,14 @@ static HRESULT dpup_inner(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST
                 }
             }
             if (opt.scoreboard && hud_w() && RET == 0x0095AA91 && rp_ad(data, stride)) {
-                /* replay sponsor rectangle: right edge on the score's; not part of the score group's measurements */
+                /* replay sponsor rectangle: right edge on the 32 px margin (the score's box ends a little past it: the emblem's clear side; NikoLiberty4 2026-12-30); not part of the score group's measurements */
                 float a, b;
                 int i;
                 hb_tick();
                 rp_ad_frame = frame_no;
                 if (!opt.replay_ad) return D3D_OK;     /* hidden (NikoLiberty4 2026-12-19) */
                 hb_extent(data, stride, &a, &b);
-                if (rp_sr > -1e8f) for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += rp_sr - b;
+                for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += hud_edge(1) - b;
             } else if (opt.scoreboard && hud_w() && RET == 0x0095AA91 && stride == 28 && sx_label(data)) {
                 /* stoppage time label: left edge on the clock's (not part of the clock's measurements) */
                 float a, b, y0 = 1e9f;
@@ -23536,39 +23617,6 @@ static int stad_live(void) { int p = stad_paused_live(); return frame_no - cam_l
 #define NEAR_Z 8704.0f          /* the touchline: 34 m, 256 units each */
 #define CAM_F22 (1.0f / 192.0f)
 static int stad_live(void);
-/* Which goal ends can be in the picture (2026-12-29): bit 0 the left one (x < 0), bit 1 the right one. Keeping both switched on cost
- * up to 169 of 587 drawing calls (about 1.1 ms a frame on a handheld), and near midfield neither is on the screen. The rays through the
- * screen's left and right edge are followed to the ground, or 30000 units deep: an end counts once one of them passes the goal line, or
- * past the far touchline already STAD_CORNER from the middle, for the corners between the stands. The boards stand about 1000 units
- * behind the line: that is the margin for a moving camera. Horizontal scale: focal / 256, and g_k for the wide screen */
-#define STAD_GOAL 13440.0f      /* the goal line: 52.5 m, 256 units each */
-#define STAD_CORNER 9000.0f
-static int stad_ends = 3;
-static unsigned stad_ends_fr;
-static void stad_view(const float *e, float tx, float ty, float tz, float foc)
-{
-    float fx = tx - e[0], fy = ty - e[1], fz = tz - e[2], h = sqrtf(fx * fx + fz * fz), l = sqrtf(h * h + fy * fy), rx, rz, ux, uy, uz;
-    int s, i, ends = 0;
-    stad_ends = 3; stad_ends_fr = frame_no;
-    if (foc < 1 || h < 1 || e[1] > -1 || e[2] < 0) return;                  /* not a camera above the near side: both */
-    fx /= l; fy /= l; fz /= l;
-    rx = -fz * l / h; rz = fx * l / h;                                      /* to the right, level */
-    ux = -fy * rz; uy = fx * rz - fz * rx; uz = fy * rx;                   /* across both; its sign does not matter, both halves are taken */
-    for (s = -1; s <= 1; s += 2)
-        for (i = -4; i <= 4; i++) {
-            float a = s * 256.0f / (foc * g_k), b = i * 0.25f * 192.0f / foc, x, z, t = 1e9f;
-            float dx = fx + a * rx + b * ux, dy = fy + b * uy, dz = fz + a * rz + b * uz;
-            if (dy > 1e-6f) t = -e[1] / dy;                                 /* the ground is y 0, up is negative */
-            if (dz < -1e-6f) t = min(t, (e[2] + 30000.0f) / -dz);
-            else if (dz > 1e-6f) t = min(t, (30000.0f - e[2]) / dz);
-            t = max(t, 0);
-            x = e[0] + t * dx; z = e[2] + t * dz;
-            if (x > STAD_GOAL || (z < -NEAR_Z && x > STAD_CORNER)) ends |= 2;
-            if (x < -STAD_GOAL || (z < -NEAR_Z && x < -STAD_CORNER)) ends |= 1;
-        }
-    if (fabsf(e[0]) > STAD_GOAL) ends |= e[0] > 0 ? 2 : 1;
-    stad_ends = ends;
-}
 void __cdecl cam_final(void)
 {
     float *e = (float *)0x01030F20, *t = (float *)0x01030F30, was = t[1], now = was, foc = *(float *)0x01030F08;
@@ -23585,7 +23633,6 @@ void __cdecl cam_final(void)
         now = t[1] = e[1] + d * tanf(q);
         *(DWORD *)0x01030EF0 = 0;
     }
-    stad_view(e, t[0], t[1], t[2], foc);
     ((void (__cdecl *)(void))0x0065D770)();
     if (now != was && t[1] == now) { t[1] = was; *(DWORD *)0x01030EF0 = 0; }
 }
@@ -23602,8 +23649,6 @@ static int stad_bidx(int idx) { return idx == 1 ? 0 : idx == 7 ? 1 : idx == 21 ?
  *      boards ended short and the stand behind that goal was gone). It stands inside the boards, so none of these is in its way; the near
  *      side stays the game's
  *   0  every other camera, and outside live play: the game's own
- * What belongs to a goal end only while that end can be in the picture (stad_view, 2026-12-29); else the game decides: it switches
- * everything on at the start of each frame and then hides what it takes to be outside, so nothing has to be put back here.
  * stad_live is always called: it follows the pause */
 static int stad_corner(void)            /* a pause keeps it: the camera's code does not run then */
 {
@@ -23620,24 +23665,14 @@ static int stad_mode(void)
     if (!live) return 0;
     return ct == 5 ? 1 : ct <= 3 ? 3 : ct == 6 || ct == 7 ? 2 : 0;
 }
-static int stad_end_seen(int end)       /* 1 left, 2 right */
-{
-    if (stad_corner() || (!GAME_PAUSED && frame_no - stad_ends_fr > 2)) return 1;      /* the camera behind a corner's taker, or not known */
-    return (stad_ends & end) != 0;
-}
 static int stad_sec_on(int mode, int idx)
 {
-    int end = idx == 8 || idx == 14 || idx == 23 ? 1 : idx == 9 || idx == 15 || idx == 24 ? 2 : 0;
-    if (!mode || (end && !stad_end_seen(end))) return 0;
     if (mode == 1) return idx != 11 && idx != 22;
     if (mode >= 2 && (idx == 10 || idx == 25)) return 1;
     return mode == 3 && (idx == 8 || idx == 23 || idx == 9 || idx == 24);
 }
 static int stad_part_on(int mode, int idx, int p)
 {
-    int end = idx == 1 ? (p == 1 ? 1 : p == 2 ? 2 : 0) : idx == 7 ? (p == 0 ? 1 : p == 1 ? 2 : 0) :
-              idx == 21 ? (p == 1 || p == 2 ? 1 : p == 4 || p == 5 ? 2 : 0) : 0;
-    if (!mode || (end && !stad_end_seen(end))) return 0;
     if (mode == 1) return stad_bidx(idx) >= 0;
     if (mode >= 2 && ((idx == 1 && p == 3) || (idx == 7 && p == 2) || (idx == 21 && (p == 6 || p == 7)))) return 1;
     return mode == 3 && ((idx == 1 && (p == 1 || p == 2)) || (idx == 7 && p <= 1) || (idx == 21 && (p == 1 || p == 2 || p == 4 || p == 5)));
@@ -23892,6 +23927,123 @@ static void __cdecl pk_update(void)
     if (was != pk_on && opt.log >= 1) lg("PENALTY frame %u: shoot-out camera %s (mode %u kind %u, %d updates after the kick)\n",
                                          frame_no, pk_on ? "on" : "off", *(BYTE *)0x03BE0900, *(BYTE *)0x03BE0AA4, pk_n);
 }
+/* ---- [Match] EntranceScenes60 (NikoLiberty4 2026-12-30) ------------------------------------------------------------------
+ * The scenes before the kick-off start in 7E7FA0: it asks for two steps per picture (7E7FE1) and sets flag 2000 of 3D39E10, by which
+ * the scene code doubles its timers, camera clips and most player moves. With one step and without the flag these run right at 60
+ * pictures a second. What does not follow the flag moves by a fixed step per picture and is halved here:
+ *   the stadium cameras (8693C0, 895850)        every other picture, the view half way between two of theirs in between
+ *   the players' heads in the line-up (7EB650)  every other picture
+ *   the pauses of the warm-up (7EAC8B)          twice as many pictures
+ *   moves started without the doubling          half speed (motion object +28), their blending twice as long
+ * Measured against the original: same length, camera paths and speeds of the moves. The setting is taken at the start of a scene (s60_on);
+ * the game's code is only touched once it is on, and not at all if one of the places differs. Other scenes of the engine ask for one
+ * step (s60_ask1) and run as they are */
+static int s60_on, s60_half, s60_have;
+static float s60_a[7], s60_b[7];        /* the last two views of the game's camera (pk_get) */
+static void s60_put(DWORD a, BYTE v)
+{
+    DWORD o;
+    if (*(BYTE *)a == v) return;
+    VirtualProtect((void *)a, 1, PAGE_EXECUTE_READWRITE, &o);
+    *(BYTE *)a = v;
+    VirtualProtect((void *)a, 1, o, &o);
+    FlushInstructionCache(GetCurrentProcess(), (void *)a, 1);
+}
+static void s60_state(int on)
+{
+    s60_on = on; s60_half = s60_have = 0;
+    s60_put(0x007E7FEF, on ? 0 : 0x20);         /* or edx, 2000h, right after the call at 7E7FE1 */
+    s60_put(0x007EAC8C, on ? 0x78 : 0x3C);
+}
+static void __cdecl s60_ask2(DWORD n)
+{
+    s60_state(opt.scene60 && opt.enabled && n == 2);
+    ((void (__cdecl *)(DWORD))0x00874620)(s60_on ? 1 : n);
+}
+static void __cdecl s60_ask1(DWORD n) { s60_state(0); ((void (__cdecl *)(DWORD))0x00874620)(n); }
+static int s60_step(int (__cdecl *cam)(void))
+{
+    float m[7], d = 0, c;
+    int i, over;
+    if (s60_half) { pk_put(s60_b); s60_half = 0; return 0; }
+    if (s60_have) pk_put(s60_b);                /* the camera moves on from its own view */
+    memcpy(s60_a, s60_b, sizeof s60_a);
+    over = cam();
+    pk_get(s60_b);
+    for (i = 0; i < 6; i++) { c = s60_b[i] - s60_a[i]; d += c * c; }
+    if (s60_have && d < 400.0f * 400.0f) {      /* further: a cut */
+        for (i = 0; i < 7; i++) m[i] = (s60_a[i] + s60_b[i]) * 0.5f;
+        pk_put(m);
+    }
+    s60_have = s60_half = 1;
+    return over;
+}
+static void __cdecl s60_cam(void)
+{
+    if (s60_on) s60_step((int (__cdecl *)(void))0x008693C0);
+    else ((void (__cdecl *)(void))0x008693C0)();
+}
+static int __cdecl s60_fly(void)                /* 895850, the stadium clips: not 0 = over */
+{
+    if (!s60_on || *(short *)0x01245F82 == -1) return ((int (__cdecl *)(void))0x00895850)();
+    return s60_step((int (__cdecl *)(void))0x00895850);
+}
+static void __cdecl s60_head(int side)
+{
+    static int n[2];
+    if (s60_on && (n[side & 1] ^= 1)) return;
+    ((void (__cdecl *)(int))0x007EB650)(side);
+}
+static void __cdecl s60_move(BYTE *m, DWORD clip, DWORD at)
+{
+    ((void (__cdecl *)(BYTE *, DWORD, DWORD))0x0065D7D0)(m, clip, at);
+    if (s60_on) *(float *)(m + 0x28) *= 0.5f;
+}
+static void __cdecl s60_blend(BYTE *m, DWORD clip, DWORD at, DWORD n)
+{
+    ((void (__cdecl *)(BYTE *, DWORD, DWORD, DWORD))0x0065E810)(m, clip, at, s60_on ? n * 2 : n);
+    if (s60_on) *(float *)(m + 0x28) *= 0.5f;
+}
+static const struct { DWORD va, to; void *fn; } s60_calls[] = {        /* call or jmp at va, the game's target, ours */
+    {0x007E7FE1, 0x00874620, s60_ask2}, {0x007E72CD, 0x00874620, s60_ask1}, {0x007E7305, 0x00874620, s60_ask1},
+    {0x007E7CB9, 0x00874620, s60_ask1}, {0x007E7D37, 0x00874620, s60_ask1},
+    {0x007E6B8F, 0x008693C0, s60_cam}, {0x007E6B94, 0x008693C0, s60_cam}, {0x008959C7, 0x00895850, s60_fly},
+    {0x007EBEFB, 0x007EB650, s60_head}, {0x007EBF0E, 0x007EB650, s60_head},
+    {0x007E9BD2, 0x0065D7D0, s60_move}, {0x007EACD5, 0x0065D7D0, s60_move}, {0x007EAD07, 0x0065D7D0, s60_move}, {0x007EEE76, 0x0065D7D0, s60_move},
+    /* the moves of the line-up that start again at their end */
+    {0x007F36E7, 0x0065D7D0, s60_move}, {0x007F3714, 0x0065D7D0, s60_move}, {0x007F375B, 0x0065D7D0, s60_move}, {0x007F3788, 0x0065D7D0, s60_move},
+    {0x007F37BC, 0x0065D7D0, s60_move}, {0x007F37E9, 0x0065D7D0, s60_move}, {0x007F3830, 0x0065D7D0, s60_move}, {0x007F3858, 0x0065D7D0, s60_move},
+    {0x007F3882, 0x0065D7D0, s60_move},
+    {0x007EAC83, 0x0065E810, s60_blend}, {0x007EAD72, 0x0065E810, s60_blend},
+};
+static int s60_set;                             /* 0 the game's own code, 1 ours, -1 other code there: never */
+static void s60_link(int ours)
+{
+    UINT i;
+    int k;
+    for (i = 0; i < sizeof s60_calls / sizeof *s60_calls; i++) {
+        DWORD a = s60_calls[i].va, d = (ours ? (DWORD)s60_calls[i].fn : s60_calls[i].to) - a - 5;
+        for (k = 0; k < 4; k++) s60_put(a + 1 + k, (BYTE)(d >> k * 8));
+    }
+    s60_set = ours;
+}
+static void s60_tick(void)                      /* every frame, between the game's own steps */
+{
+    UINT i;
+    if (s60_set || !opt.scene60 || !opt.enabled) return;
+    for (i = 0; i < sizeof s60_calls / sizeof *s60_calls; i++) {
+        const BYTE *b = (const BYTE *)s60_calls[i].va;
+        if ((b[0] != 0xE8 && b[0] != 0xE9) || s60_calls[i].va + 5 + *(const DWORD *)(b + 1) != s60_calls[i].to) break;
+    }
+    if (i < sizeof s60_calls / sizeof *s60_calls || *(BYTE *)0x007E7FEF != 0x20 || *(BYTE *)0x007EAC8C != 0x3C) {
+        s60_set = -1;
+        lg("ENTRANCE60: other code at %08lX, not applied\n", i < sizeof s60_calls / sizeof *s60_calls ? s60_calls[i].va : 0x007E7FEF);
+        return;
+    }
+    s60_link(1);
+    lg("ENTRANCE60: ready\n");
+}
+static void s60_undo(void) { if (s60_set == 1) { s60_state(0); s60_link(0); } }
 static void stad_tick(void)
 {
     static int was;
@@ -25481,6 +25633,51 @@ static int __cdecl video_gate(void)
     lg("BOOT %lu ms: intro video %s (pressed on the logo pages: %04X)\n", boot_ms(), opt.skip_video ? "skipped" : "starts", *(WORD *)0x00F87198);
     return opt.skip_video;
 }
+/* the movie's place: x0, y0, x1, y1 in pixels at 115F150. The game leaves an eighth of the screen black above and below (a 16:9 movie
+ * on a 4:3 screen), so on a 16:9 one it was flat with bars. Now as large as fits in its own shape: the whole of a 16:9 screen, the
+ * game's bars on 4:3, bars at the sides on wider ones (NikoLiberty4 2026-12-30) */
+static void video_rect(void)
+{
+    float *r = (float *)0x0115F150, w = (float)((int (__cdecl *)(void))0x00405940)(), h = (float)((int (__cdecl *)(void))0x00405950)();
+    float vw = w, vh = w * 9.0f / 16.0f;
+    if (w < 1 || h < 1) return;
+    if (vh > h) { vh = h; vw = h * 16.0f / 9.0f; }
+    r[0] = floorf((w - vw) / 2 + 0.5f); r[2] = w - r[0];
+    r[1] = floorf((h - vh) / 2 + 0.5f); r[3] = h - r[1];
+    lg("BOOT: movie at %.0f,%.0f .. %.0f,%.0f of %.0f x %.0f\n", r[0], r[1], r[2], r[3], w, h);
+}
+/* the movie player opens its file: 874350(path), 0 = playing. With High Resolution Menu Assets on it gets the assets folder's movie
+ * (1280x720, 60 pictures a second, MPEG-1 as the game's: tools/hd_intro.py there) in place of dat\opmov; the game's own if that is
+ * missing or the system cannot play it (NikoLiberty4 2026-12-30) */
+static int vd_hd, vd_bad;               /* the HD movie is playing / it showed nothing: not again */
+static int __cdecl video_open(const char *path)
+{
+    int (__cdecl *open_movie)(const char *) = (void *)0x00874350;
+    char hd[MAX_PATH + 48];
+    vd_hd = 0;
+    if (hr_ini && as_on && !vd_bad) {
+        snprintf(hd, sizeof hd, "%swidescreen6_assets\\intro_720p.mpg", L->dir);
+        if (GetFileAttributesA(hd) != INVALID_FILE_ATTRIBUTES) {
+            int r = open_movie(hd);
+            lg("BOOT: HD intro %s\n", r ? "cannot be played, the game's own instead" : "plays");
+            if (!r) { vd_hd = 1; video_rect(); return 0; }
+        }
+    }
+    if (open_movie(path)) return 1;
+    video_rect();
+    return 0;
+}
+/* the movie loop asks 8739A0 for the player's state after every frame (3 = playing, anything else ends the movie). Without a new
+ * picture ([115F1A0] counts them) for three seconds the player hangs: on to the start screen (seen on a Mac 2026-12-30) */
+static int __cdecl video_state(void)
+{
+    static DWORD n, t;
+    DWORD now = GetTickCount(), shown = *(DWORD *)0x0115F1A0;
+    int st = ((int (__cdecl *)(void))0x008739A0)();
+    if (shown != n || now - t > 60000) { n = shown; t = now; }
+    if (st == 3 && now - t > 3000) { lg("BOOT: the movie stands still at picture %lu, ended\n", shown); t = now; return 2; }
+    return st;
+}
 /* the call of the movie player (88E350) in state 3. It opens the black fader (87BDE0(128)) to be seen and leaves it open, so the
  * start screen stood there at once after the movie; without a movie the fader is still closed and it fades in. Closed again here
  * (NikoLiberty4 2026-12-28: no fade with Skip Intro off) */
@@ -25488,14 +25685,21 @@ static void __cdecl video_play(void)
 {
     float was = fx_level();
     ((void (__cdecl *)(void))0x0088E350)();
+    if (vd_hd && !*(DWORD *)0x0115F1A0) {                   /* opened, but not one picture: the game's own movie */
+        lg("BOOT: HD intro shows no picture, the game's own instead\n");
+        vd_bad = 1;
+        ((void (__cdecl *)(void))0x0088E350)();
+    }
     if (fx_level() > was) ((void (__cdecl *)(float))0x0087BDE0)(was);
-    lg("BOOT %lu ms: intro video over, fader %.0f (before it %.0f)\n", boot_ms(), fx_level(), was);
+    lg("BOOT %lu ms: intro video over, %lu pictures shown, fader %.0f (before it %.0f)\n", boot_ms(), *(DWORD *)0x0115F1A0, fx_level(), was);
 }
 static int op_always = 1;
 typedef struct { DWORD va; BYTE n; BYTE old[8]; BYTE new_[8]; int *flag; } OPATCH;
 static OPATCH opatches[] = {
     {0x009AFBA1, 5, {0xE8,0xCA,0xFD,0xFF,0xFF}, {0xB8,0x01,0x00,0x00,0x00}, &opt.skip_logos},
     {0x0088E359, 5, {0xE8,0x02,0x2C,0xB8,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_gate */
+    {0x0088E3A9, 5, {0xE8,0xA2,0x5F,0xFE,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_open */
+    {0x0088E4BB, 5, {0xE8,0xE0,0x54,0xFE,0xFF}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_state */
     {0x00661496, 5, {0xE8,0xB5,0xCE,0x22,0x00}, {0xE8,0,0,0,0}, &op_always},   /* rel32 to video_play */
     {0x00661538, 4, {0x01,0x14,0x66,0x00}, {0x1F,0x14,0x66,0x00}, &opt.skip_demo},
     {0x009D8A65, 2, {0x7C,0x29}, {0xEB,0x29}, &opt.skip_video},
@@ -25521,7 +25725,9 @@ static void opt_patches(void)
     if (opt_ok < 0) {
         opt_ok = 1;
         *(DWORD *)(opatches[1].new_ + 1) = (DWORD)video_gate - (opatches[1].va + 5);
-        *(DWORD *)(opatches[2].new_ + 1) = (DWORD)video_play - (opatches[2].va + 5);
+        *(DWORD *)(opatches[2].new_ + 1) = (DWORD)video_open - (opatches[2].va + 5);
+        *(DWORD *)(opatches[3].new_ + 1) = (DWORD)video_state - (opatches[3].va + 5);
+        *(DWORD *)(opatches[4].new_ + 1) = (DWORD)video_play - (opatches[4].va + 5);
         for (i = 0; i < sizeof opatches / sizeof *opatches; i++)
             if (IsBadReadPtr((void *)opatches[i].va, opatches[i].n) ||
                 (memcmp((void *)opatches[i].va, opatches[i].old, opatches[i].n) &&
@@ -25933,6 +26139,7 @@ __declspec(dllexport) void ws6_shutdown(void)
     L->on_aspect = NULL;
     fz_sound(0);
     restore_patches();
+    s60_undo();
     cam_heights_restore();
     watch_off();
     if (lang_snap) { VirtualFree(lang_snap, 0, MEM_RELEASE); lang_snap = NULL; }

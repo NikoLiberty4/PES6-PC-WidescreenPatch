@@ -6,6 +6,7 @@ For someone who reads C but has not worked on this patch before.
 
 - [menus.md](menus.md): add a menu entry or a settings row, with tested examples
 - [positions.md](positions.md): move or resize something on screen
+- [addresses.md](addresses.md): the memory addresses of the clock, scoreboard, name plates, menus and more, also for projects of your own
 - [Translations](menus.md#translations): where the texts are, in six languages
 - [assets.md](assets.md): the pictures and fonts, in the separate, unpublished repository PES6-PC-Widescreen-HDAssets
 
@@ -106,7 +107,7 @@ Most new rows need one. The existing `BallMarker` shows every step:
 | `[Graphics]`, `[CRT]` | display, quality, colours; the CRT effect |
 | `[HUD]` | what a match shows on the screen |
 | `[Camera]`, `[CameraZoom]`, `[CameraHeight]` | camera moves; the levels per camera type |
-| `[Match]`, `[Menus]` | match length; menu pages and the Edit mode model |
+| `[Match]`, `[Menus]` | match length, 60 FPS entrance scenes; menu pages and the Edit mode model |
 | `[Assets]`, `[Font]`, `[Textures]` | sharp pictures of the patch; its font; the user's own pictures |
 | `[Controller]`, `[Sound]`, `[Startup]` | as named |
 | `[Experimental]` | unfinished options, all off |

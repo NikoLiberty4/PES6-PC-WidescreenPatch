@@ -44,7 +44,7 @@ static void civ_draw(int which, const unsigned *a, int w, int h, unsigned *out, 
     }
     for (k = 0; k < 3; k++) { f[k] = (float)((fill >> (16 - 8 * k)) & 255); e[k] = (float)((edge >> (16 - 8 * k)) & 255); }
     for (i = 0; i < 10; i++) {
-        float t = i * 3.14159265f / 5, r = i & 1 ? 3.55f : 7.1f;
+        float t = i * 3.14159265f / 5, r = i & 1 ? 3.15f : 6.2f;
         st[i].x = 8.5f + r * sinf(t) * 0.94f; st[i].y = 8.3f - r * cosf(t);
     }
     for (y = 0; y < h * S; y++) for (x = 0; x < w * S; x++) {
@@ -55,9 +55,12 @@ static void civ_draw(int which, const unsigned *a, int w, int h, unsigned *out, 
             p.x = (x + (i + 0.5f) / 4) / S; p.y = (y + (j + 0.5f) / 4) / S;
             if (which == 6) {
                 d = civ_poly(p, st, 10);
-                al = d < 0.25f ? 1.0f : d < 1.3f ? (1.3f - d) / 1.05f * 0.75f : 0;     /* the soft golden edge */
-                m = d < -1.5f ? 0 : d < 0.1f ? (d + 1.5f) / 1.6f : 1;
-                for (k = 0; k < 3; k++) c[k] = f[k] + (e[k] - f[k]) * m;
+                /* a solid line as the arrows have, in a dark shade of the game's golden edge (NikoLiberty4 2026-12-30: not as crisp
+                 * as the condition icons; until then the edge faded out over a pixel). Small enough that the stars of a row,
+                 * drawn 15 % bigger, do not touch */
+                al = d < 0.95f ? 1.0f : 0;
+                m = d < -1.35f ? 0 : d < -0.65f ? (d + 1.35f) / 0.7f * 0.9f : 0.9f;
+                for (k = 0; k < 3; k++) c[k] = d < 0 ? f[k] + (e[k] - f[k]) * m : e[k] * 0.28f;
             } else {
                 if (which == 0) {
                     CIV dot = {7.5f, 13.6f};

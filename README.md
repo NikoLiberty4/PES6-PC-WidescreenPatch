@@ -8,6 +8,19 @@ Pro Evolution Soccer 6 on today's screens: modern resolutions, any aspect ratio,
 
 > **In development.** This is an unofficial fan project, not affiliated with or endorsed by KONAMI. You need your own copy of the PC game.
 
+## No more settings.exe
+
+The original game can only change its display and controller settings in `settings.exe`, a separate program you have to run before you play. **With this patch you can forget about it:**
+
+| You want to | Original game | With the patch |
+|---|---|---|
+| Change resolution, full screen or picture quality | Quit, run `settings.exe`, start again | Change it **inside the game**, in [Graphics Settings](#main-menu-graphics-settings) |
+| Play on a wide screen | Not available: the picture is stretched | Works by itself |
+| Use an Xbox controller | Assign every button in `settings.exe` | **Plug it in and play** |
+
+It also works on a fresh installation where `settings.exe` has never been opened. You only need it to change the keyboard keys, to set up other kinds of controllers, or to change the network port.
+
+- [No more settings.exe](#no-more-settingsexe)
 - [Comparison](#comparison)
 - [Download](#download)
 - [Compatibility](#compatibility)
@@ -21,6 +34,7 @@ Pro Evolution Soccer 6 on today's screens: modern resolutions, any aspect ratio,
 - [How it works](#how-it-works)
 - [How to build](#how-to-build)
 - [Credits](#credits)
+- [Licence](#licence)
 
 ## Comparison
 
@@ -100,6 +114,7 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 ### Display and performance
 
 - **Any aspect ratio:** 4:3, 16:10, 16:9, and ultrawide 21:9 and 32:9. Menus and HUD keep their correct proportions instead of being stretched.
+- 🎨 **Intro video in HD:** 1280x720 at 60 FPS. The original video fills a wide screen too, without the pack.
 - **Smoother frame pacing:** a new frame limiter replaces the original one, which could cause uneven movement on modern systems. The game still runs at 60 FPS.
 
 ### Sound
@@ -108,7 +123,7 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
 
 ### Controllers
 
-- **Xbox (XInput) controllers work right away**, with no setup in `settings.exe`.
+- **Xbox (XInput) controllers work right away**, with [no setup in `settings.exe`](#no-more-settingsexe).
 - **PlayStation 4, PlayStation 5 and Switch Pro controllers** have ready-made layouts. These have not been tested on real controllers yet.
 - **Button prompts match what you are using:** Xbox, PS4, PS5, Switch or keyboard. With Steam Input, every controller counts as Xbox; you can choose the prompts yourself in `widescreen6.ini`, where you will also find the PS3 ones.
 - **Modern menu buttons:** on an Xbox controller, A confirms and B goes back.
@@ -134,6 +149,10 @@ Features marked 🎨 need the optional **High Resolution Assets Pack**, a separa
   </p>
 
 - **Two-legged ties:** the aggregate score is shown during the second leg.
+
+**Entrance scenes**
+
+- **60 FPS:** the scenes before kick-off run at 60 FPS instead of 30, at their original speed. On a slow device, `EntranceScenes60 = 0` in `widescreen6.ini` brings back 30.
 
 **Match length**
 
@@ -178,7 +197,7 @@ A new second page has **Presentation Style** and the [picture settings](#picture
 
 ### Main menu: Graphics Settings
 
-A new page under **Options**, so display settings can be changed inside the game:
+A new page under **Options** that replaces `settings.exe` for display settings, and adds many it never had:
 
 | Setting | Values |
 |---|---|
@@ -250,7 +269,7 @@ At 100%, each pixel is drawn once, at its final size. Letters and icons stay sha
 
 The game's source code is not public, so the patch was made by studying the program itself: disassembling `PES6.exe`, and logging every drawing call of a frame together with the address of the game code that made it. That shows which routine draws what, and where to step in. Each change was then tried in the running game.
 
-The [source guide](docs/README.md) has the details.
+The [source guide](docs/README.md) has the details. If you want to start a project of your own, the [list of memory addresses](docs/addresses.md) shows where the clock, scoreboard, name plates, menus and other elements are.
 
 ## How to build
 
@@ -285,8 +304,18 @@ How to install your build, and how to change the code: [source guide](docs/READM
 - **Philip Rebohle, Joshua Ashton and the Sikarugir project:** [DXVK](https://github.com/doitsujin/dxvk) and its Mac build, in the Mac ZIPs
 - **B. Jackowski and J. M. Nowacki (GUST):** [TeX Gyre Heros](https://ctan.org/pkg/tex-gyre-heros) font, used here in a modified version
 
+## Licence
+
+The patch's own code and documentation are under the [MIT licence](LICENSE): you may use, change and share them, also in your own projects, as long as you keep the copyright notice.
+
+It does not cover the work of others:
+
+- **The game** and everything taken or redrawn from it, such as the pictures in the screenshots, in the high resolution assets and in the ready-made core. They belong to KONAMI and the other owners.
+- **d3d8to9 and DXVK**, in `third_party` and the Mac ZIPs. They have their own licences, included beside them.
+- **The TeX Gyre Heros font** in the high resolution assets, under the GUST Font License.
+
 Pro Evolution Soccer is a trademark of KONAMI. All other trademarks belong to their owners.
 
 ---
 
-For developers: [source guide](docs/README.md).
+For developers: [source guide](docs/README.md), [memory addresses](docs/addresses.md).

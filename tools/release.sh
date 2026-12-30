@@ -85,7 +85,8 @@ They replace the Direct3D 8 of Wine, which is very slow on a Mac. Their licences
   DLL\" mark in the file header is blanked. https://github.com/doitsujin/dxvk and https://github.com/Sikarugir-App"
         true
     } > $d/README-widescreen6.txt
-    [[ $2 = Windows ]] && perl -pi -e 's/\r?\n/\r\n/' $d/README-widescreen6.txt     # for Notepad
+    cp $HERE/../LICENSE $d/LICENSE-widescreen6.txt      # MIT: the notice goes with every copy
+    [[ $2 = Windows ]] && perl -pi -e 's/\r?\n/\r\n/' $d/README-widescreen6.txt $d/LICENSE-widescreen6.txt     # for Notepad
     rm -f $z; (cd $d && zip -qrXD $z . -x '.*' '*/.*'); echo "${z:t}: $(du -h $z | cut -f1 | tr -d ' ')"
 }
 for v in Standalone Kitserver; do for s in Windows Mac Linux; do pack $v $s; done; done

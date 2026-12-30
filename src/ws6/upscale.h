@@ -1,6 +1,7 @@
 /* Smooth 2x / 4x enlargement of small pictures (menu icons, emblems, kits), 2026-12-24. Directional cubic interpolation: the new
  * pixels are interpolated along the edge that runs through them (first the diagonals, then across / down), so slanted and round
  * outlines come out smooth instead of stepped; then the ramps are narrowed within their own minimum and maximum (no halos).
+ * The method is DCCI (directional cubic convolution interpolation, D. Zhou, X. Shen and W. Dong, 2012), written anew here.
  * No Windows calls: also compiled by tools/upscale_test.c. Pixels are A8R8G8B8, w * h without padding */
 #define UP_P 6
 static float up_abs(float a) { return a < 0 ? -a : a; }

@@ -34,6 +34,8 @@ The log says what was found: `ASSETS: 173 of 173 files, 35759 KB in 73 ms`, with
 - The patch's name and version are missing from the start screen, because their letters are a picture.
 
 
+The intro video `intro_720p.mpg` is not in the list: `video_open()` in `ws6.c` gives it to the game in place of `dat/opmov`, and the game's own is played if it is missing or shows no picture.
+
 ## PES 6's own match pictures
 
 `src/ws6/match_orig.bin` (77 KB) holds Konami's original match pictures and scoreboard layouts, and `build.sh` puts it inside the core. When a mod has replaced them, the core puts the originals back in memory, so that Classic and Modern fit; the game's files are not changed. This works without the assets folder too.
