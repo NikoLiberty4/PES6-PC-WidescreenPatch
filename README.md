@@ -93,7 +93,7 @@ The game is a 32-bit program and can use up to 2 GB, so even with everything on,
 
 ## Download
 
-Choose one ZIP and unpack it into the game folder, where `PES6.exe` is. The remaining steps are in the README inside it.
+**[Get the ZIPs from the releases page](https://github.com/NikoLiberty4/PES6-PC-WidescreenPatch/releases)**, under **Assets** of the newest version. Choose the one for your system and unpack it into the game folder, where `PES6.exe` is. The remaining steps are in the README inside it.
 
 | | Windows | Mac (Wine) | Linux, Steam Deck (Proton) |
 |---|---|---|---|
