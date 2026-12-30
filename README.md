@@ -98,7 +98,13 @@ Choose one ZIP and unpack it into the game folder, where `PES6.exe` is. The rema
 | **Standalone:** the game without Kitserver | `Standalone_Windows` | `Standalone_Mac` | `Standalone_Linux` |
 | **Kitserver:** the game with Kitserver 6 | `Kitserver_Windows` | `Kitserver_Mac` | `Kitserver_Linux` |
 
-The patch itself is the same for every system. The Mac ZIPs add two DLLs that make the game much faster there ([d3d8to9 and DXVK](third_party/README.md)); on Linux, Proton already has its own. The High Resolution Assets Pack is a separate download that works with all six.
+The patch itself is the same for every system. The Mac ZIPs add two DLLs that make the game much faster there ([d3d8to9 and DXVK](third_party/README.md)); on Linux, Proton already has its own.
+
+### High Resolution Assets Pack (optional)
+
+Sharp menus, the HD intro video, the new font and the Modern Presentation Style are a separate, optional pack, `HDAssets`, which works with all six ZIPs. It is not part of this repository. More information about the High Resolution Assets: [Evo-Web thread](https://evoweb.uk/threads/ai-assisted-widescreen-patch-for-pc-pes6-work-in-progress.108249/).
+
+If you have the pack, unpack it so that the folder `widescreen6_assets` lies beside `widescreen6_core.dll`: in the game folder for Standalone, in the `kitserver` folder for Kitserver. Without it the game keeps its original look.
 
 ## Compatibility
 
@@ -109,7 +115,7 @@ The patch itself is the same for every system. The Mac ZIPs add two DLLs that ma
 
 ## Features
 
-Features marked 🎨 need the optional **High Resolution Assets Pack**, a separate download that is not on GitHub, and the game in English or Spanish.
+Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resolution-assets-pack-optional) and the game in English or Spanish.
 
 ### Display and performance
 
