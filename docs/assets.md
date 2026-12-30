@@ -8,7 +8,7 @@ any folder/
   PES6-PC-Widescreen-HDAssets/  the pictures, the fonts and the tools that draw them
 ```
 
-That repository is not published. Players get the finished folder as a separate ZIP, which is not on GitHub; to build and install with the pictures, unpack it and point `WS6_ASSETS` at the folder that contains `widescreen6_assets`.
+That repository is not published. Players get the finished folder as a separate ZIP (and the intro video as another), which is not on GitHub; to build and install with the pictures, unpack it and point `WS6_ASSETS` at the folder that contains `widescreen6_assets`.
 
 `WS6_ASSETS=<folder>` names another place for it. The patch builds and works without it.
 

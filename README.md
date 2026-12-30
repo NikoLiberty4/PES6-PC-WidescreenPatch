@@ -102,9 +102,9 @@ The patch itself is the same for every system. The Mac ZIPs add two DLLs that ma
 
 ### High Resolution Assets Pack (optional)
 
-Sharp menus, the HD intro video, the new font and the Modern Presentation Style are a separate, optional pack, `HDAssets`, which works with all six ZIPs. It is not part of this repository. More information about the High Resolution Assets: [Evo-Web thread](https://evoweb.uk/threads/ai-assisted-widescreen-patch-for-pc-pes6-work-in-progress.108249/).
+Sharp menus, the new font and the Modern Presentation Style are a separate, optional pack, `HDAssets`, which works with all six ZIPs. The HD intro video is an addition to it, `HDIntro`. Neither is part of this repository. More information about the High Resolution Assets: [Evo-Web thread](https://evoweb.uk/threads/ai-assisted-widescreen-patch-for-pc-pes6-work-in-progress.108249/).
 
-If you have the pack, unpack it so that the folder `widescreen6_assets` lies beside `widescreen6_core.dll`: in the game folder for Standalone, in the `kitserver` folder for Kitserver. Without it the game keeps its original look.
+If you have the pack, unpack it so that the folder `widescreen6_assets` lies beside `widescreen6_core.dll`: in the game folder for Standalone, in the `kitserver` folder for Kitserver. Without it the game keeps its original look. `HDIntro` goes into the same place.
 
 ## Compatibility
 
@@ -120,7 +120,7 @@ Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resol
 ### Display and performance
 
 - **Any aspect ratio:** 4:3, 16:10, 16:9, and ultrawide 21:9 and 32:9. Menus and HUD keep their correct proportions instead of being stretched.
-- 🎨 **Intro video in HD:** 1280x720 at 60 FPS. The original video fills a wide screen too, without the pack.
+- 🎨 **Intro video in HD:** 1280x720 at 60 FPS, with `HDIntro` added to the pack. The original video fills a wide screen too, without the pack.
 - **Smoother frame pacing:** a new frame limiter replaces the original one, which could cause uneven movement on modern systems. The game still runs at 60 FPS.
 
 ### Sound
