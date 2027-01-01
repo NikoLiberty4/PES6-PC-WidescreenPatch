@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/logo.png" width="560" alt="PES 6 Widescreen Patch logo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo.png" width="560" alt="PES 6 Widescreen Patch logo">
+  </picture>
 </p>
 
 # PES 6 Widescreen Patch (PC)
