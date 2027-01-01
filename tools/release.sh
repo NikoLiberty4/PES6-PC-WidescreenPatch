@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Make the release ZIPs from build into release (NikoLiberty4 2026-12-28: the pictures apart from the patch, and six variants):
+# Make the release ZIPs from build into release/<version> (NikoLiberty4 2026-12-28: the pictures apart from the patch, and six variants):
 #   PES6-PC-WidescreenPatch_<version>_Standalone_{Windows,Mac,Linux}.zip   d3d8.dll + core
 #   PES6-PC-WidescreenPatch_<version>_Kitserver_{Windows,Mac,Linux}.zip    widescreen6.dll + core, in the folder kitserver
 # All are unpacked into the game folder. The patch's DLLs are the same on every system; the Mac ZIPs also have a faster Direct3D
@@ -12,7 +12,7 @@ OUT=$HERE/../release
 TP=$HERE/../third_party
 V=$(sed -n 's/^#define WS6_PATCH_VERSION "\(.*\)".*/\1/p' $HERE/../src/ws6/version.h)
 [[ -n $V && -f $BUILD/widescreen6_core.dll && -f $BUILD/d3d8.dll && -f $BUILD/widescreen6.dll ]] || { echo "build first: src/ws6/build.sh"; exit 1; }
-mkdir -p $OUT; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+OUT+=/$V; mkdir -p $OUT; T=$(mktemp -d); trap 'rm -rf $T' EXIT
 
 pack() {    # variant, system
     local n=$1_$2 d=$T/$1_$2 z=$OUT/PES6-PC-WidescreenPatch_${V}_$1_$2.zip p sub conv remove i=2 check again=

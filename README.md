@@ -147,6 +147,7 @@ Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resol
 - **CPU corner kicks:** shown with the normal gameplay camera.
 - **Penalties in a match:** same camera as in a penalty shoot-out, staying behind the taker.
 - **Stadium:** stands and ad boards that the game hides outside its 4:3 picture stay visible. This covers nearly the whole stadium with Broadcasting 1, and part of it with Broadcasting 2 and 3, Close, Normal, Far and Wide.
+- **Match entrance:** the stands at the sides stay visible in the stadium views too, and people, walls and boards that would stand in front of the wider picture are left out. The aerial views on clear nights are as in the original.
 
 **HUD**
 
@@ -161,7 +162,7 @@ Features marked 🎨 need the optional [High Resolution Assets Pack](#high-resol
 
 **Match length**
 
-- **Match Time** also offers 6, 7, 8, 9, 11, 12, 13 and 14 minutes, besides the original values.
+- **Match Time** also offers 6, 7, 8, 9, 11, 12, 13 and 14 minutes, besides the original values. With `Timeunlocker.dll` installed, the patch leaves the match time to it, and these extra values are not in the menus.
 
 ### Pause menu
 
@@ -217,6 +218,8 @@ A new page under **Options** that replaces `settings.exe` for display settings, 
 | Skip Gameplay Demo | The start screen waits for a button instead of starting a demo match |
 
 The second page has **Presentation Style** and the [picture settings](#picture-settings), as in the pause menu.
+
+**OK** saves your changes. **Back** asks before it discards them. **Default** (Square on a PlayStation controller, X on an Xbox one) sets both pages back to the values of a new installation.
 
 ### Picture settings
 

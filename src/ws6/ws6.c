@@ -326,6 +326,9 @@ static void bt(const char *f, ...)
 }
 static void fx_patch(int on);
 static int fx_play(void);
+/* the match is being left (To Top Menu in the pause menu, 7B42DF / 7B4359): set when the choice is confirmed, 0 again at the next
+ * match's start (773E53). The pause menu closes then and the match looks like play until it has faded out */
+#define MATCH_LEFT (*(BYTE *)0x03BE1495)
 static unsigned ps_seen = ~0u;   /* Player Settings (controller sides) took input */
 static unsigned mm_seen = ~0u, sm_seen = ~0u, sp_seen = ~0u, tl_seen = ~0u, lang_seen = ~0u;   /* + lang: startup language screen */   /* + tl: main menu third-level list */   /* + sp: Sound / Graphics Settings input step */   /* frames the main menu / its sub-list last took input */
 static void bright_apply(void);
@@ -13880,7 +13883,7 @@ static int fx_play(void)
     /* the match only (NikoLiberty4 2026-12-18: not outside it): match state, the match HUD (clock / score) drawn lately (not
      * in highlights, half-time menus or Training; within 15 s, as a foul cut-in hides it) and no pause menu */
     DWORD top = *(DWORD *)0x03BECC60;
-    return top == 8 && hud_frame != ~0u && frame_no - hud_frame <= 900 && !(frame_no - menu_frame <= 3);   /* 15 s: foul cut-ins hide the HUD */
+    return top == 8 && !MATCH_LEFT && hud_frame != ~0u && frame_no - hud_frame <= 900 && !(frame_no - menu_frame <= 3);   /* 15 s: foul cut-ins hide the HUD */
 }
 static int fx_quad(void)
 {
@@ -15133,6 +15136,9 @@ static float help_dx(void)
  * outline like the page title's (ol_dir). The outlines of all letters are drawn before the first one (else each would cover the
  * letter before it), from the letters of the pass before */
 #define BP_MAX 96
+/* High Resolution Menu Assets off, or the patch off: the game's own header, bottom strip and prompt boxes. The restyled ones came on
+ * regardless until 2027-01-01 (NikoLiberty4) */
+static int foot_hd(void) { return opt.enabled && opt.highres; }
 static struct { BYTE v[4 * 32]; UINT stride; void *tex; } bp_q[2][BP_MAX];
 static int bp_n[2], bp_cur;
 static void *bp_done[8];
@@ -15207,8 +15213,15 @@ static float bp_ink(const void *data, UINT stride, int *icon)
     cx = (x0 + x1) * 0.5f;
     return *icon && c && opt.sharp_font ? cx + (ink - cx) * 1.2f : ink;
 }
+static float bp_row_dx(void)            /* the step that puts the row on the left HUD margin */
+{
+    int p = bp_cur ^ 1;
+    float dx = hud_edge(-1) - (bp_min[p] < 1e8f ? bp_min[p] : bp_min[bp_cur]);      /* none yet: a big negative one */
+    if (bp_min[p] > 1e8f && bp_min[bp_cur] > 1e8f) return 0;
+    return g_k >= 1.0f || dx > 0 ? 0 : dx;
+}
 static unsigned bp_bare = ~0u - 9;      /* the replay screen with its controls hidden: last frame */
-static int bp_box(D3DPRIMITIVETYPE t, UINT n, const void *data, UINT stride, DWORD ret)
+static int bp_box(D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride, DWORD ret)        /* 1: not drawn, 2: the game's own, moved to the margin */
 {
     static const float ry[3][2] = {{942, 955}, {955, 985}, {985, 999}};
     float y0 = 1e9f, y1 = -1e9f, h = *(int *)0x00F83FE4 / 1024.0f;
@@ -15240,8 +15253,15 @@ static int bp_box(D3DPRIMITIVETYPE t, UINT n, const void *data, UINT stride, DWO
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
     }
-    for (i = 0; i < 3; i++) if (fabsf(y0 - ry[i][0] * h) < 1.5f * h && fabsf(y1 - ry[i][1] * h) < 1.5f * h) return 1;
-    return 0;
+    for (i = 0; i < 3; i++) if (fabsf(y0 - ry[i][0] * h) < 1.5f * h && fabsf(y1 - ry[i][1] * h) < 1.5f * h) break;
+    if (i == 3) return 0;
+    if (foot_hd()) return 1;
+    {                                   /* black on the black strip; it goes along with the letters (bp_text) */
+        float dx = bp_row_dx();
+        for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += dx;
+        if (dx != 0) ef_skip_next = 1;
+    }
+    return 2;
 }
 /* the black outline of the page title and the button prompts: its width in 1024ths of the picture's height (NikoLiberty4 2026-12-24:
  * thinner; 2.6 until then, 1.4, a bit too thin: 2.0), as wide as high on the screen whatever the render target's shape */
@@ -15266,14 +15286,13 @@ static void bp_text(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, void *data,
     /* the row starts on the left HUD margin (NikoLiberty4 2026-12-23), its first icon's ink measured in the pass before */
     ink = bp_ink(data, stride, &icon);
     if (ink < bp_min[bp_cur]) bp_min[bp_cur] = ink;
-    dx = hud_edge(-1) - (bp_min[p] < 1e8f ? bp_min[p] : bp_min[bp_cur]);
-    if (g_k >= 1.0f || dx > 0) dx = 0;
-    dx += bp_space(data, stride, icon, ink);
+    dx = bp_row_dx();
+    if (foot_hd()) dx += bp_space(data, stride, icon, ink);
     if (dx != 0) {
         for (i = 0; i < 4; i++) *(float *)((BYTE *)data + i * stride) += dx;
         ef_skip_next = 1;
     }
-    if (icon) return;           /* the letters in the normal weight (SemiBold until 2026-12-25, NikoLiberty4) */
+    if (icon || !foot_hd()) return;     /* the letters in the normal weight (SemiBold until 2026-12-25, NikoLiberty4) */
     if (bp_n[bp_cur] < BP_MAX) {
         memcpy(bp_q[bp_cur][bp_n[bp_cur]].v, data, 4 * stride);
         bp_q[bp_cur][bp_n[bp_cur]].stride = stride;
@@ -16735,14 +16754,18 @@ static int park_out(D3DPRIMITIVETYPE t, UINT n, CONST void *data, UINT stride, D
 }
 static HRESULT WINAPI h_DrawPrimitiveUP(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST void *data, UINT stride)
 {
+    int i;
     ttl_pic = 0;
     if (PARK_OUT && park_out(t, n, data, stride, RET)) return D3D_OK;
-    switch (menu_foot(t, n, (void *)data, stride, RET)) {
+    i = menu_foot(t, n, (void *)data, stride, RET);
+    if (i && !foot_hd()) return dpup_inner(d, t, n, data, stride, RET);
+    switch (i) {
     case 1: return foot_draw(d, t, n, (void *)data, stride, RET, 102);    /* 40 % as the header, on every page (NikoLiberty4 2026-12-23: 15 % on Sound / Graphics Settings flickered on opening / closing) */
     case 3: return foot_draw(d, t, n, (void *)data, stride, RET, 102);
     case 2: return D3D_OK;
     }
-    if (bp_box(t, n, data, stride, RET)) return D3D_OK;
+    i = bp_box(t, n, (void *)data, stride, RET);
+    if (i) return i == 1 ? D3D_OK : dpup_inner(d, t, n, data, stride, RET);
     intro_box(t, n, (void *)data, stride, RET);
     list_box(t, n, (void *)data, stride, RET);
     home_away(t, n, (void *)data, stride, RET);
@@ -18027,7 +18050,7 @@ static int hk_over(void)
     if (hk_ofr == frame_no) return on;
     hk_ofr = frame_no;
     mx_go = mx_want();
-    if (*(DWORD *)0x03BECC60 != 8 || GAME_PAUSED || !hk_n) hk_solid = 0;
+    if (*(DWORD *)0x03BECC60 != 8 || GAME_PAUSED || MATCH_LEFT || !hk_n) hk_solid = 0;
     else if (fx_level() >= 128 && frame_no - hk_frame <= 1) hk_solid = 1;
     return on = opt.modern && mk_half != 1 && (mx_go || (hk_solid && fx_level() < 128 && fx_black()));
 }
@@ -18075,7 +18098,7 @@ static void mx_release(void)
 /* the board stands on the screen and stays */
 static int mx_can(void)
 {
-    if (!opt.modern || !opt.enabled || mx_bad || mk_half || !hk_n || *(DWORD *)0x03BECC60 != 8) return 0;
+    if (!opt.modern || !opt.enabled || mx_bad || mk_half || MATCH_LEFT || !hk_n || *(DWORD *)0x03BECC60 != 8) return 0;     /* left: the game's fade to black (NikoLiberty4 2026-12-31) */
     if (frame_no - menu_frame <= 3 || rm_on() || frame_no - rw_bar <= 2 || (hk_menu != ~0u && (int)(hk_menu - hk_frame) > 0)) return 0;
     return (frame_no - hk_frame <= 2 || frame_no - hk_dr <= 2) && (mk_keep() || rt_board_on() || mk_board());
 }
@@ -18174,7 +18197,7 @@ static void hk_draw(IDirect3DDevice8 *d)
     mk_tick();
     if (opt.modern && rw_n && rw_bar == frame_no && rw_fr != frame_no && *(DWORD *)0x03BECC60 == 8) { q = rw; goto draw; }
     if (!(mk_keep() || rt_board_on() || mk_board() || rm_on()) || !opt.modern || !hk_n || (hk_now && hk_fade != frame_no && !over) || *(DWORD *)0x03BECC60 != 8) return;
-    if (frame_no - menu_frame <= 3 && !rm_on()) return;
+    if ((frame_no - menu_frame <= 3 || MATCH_LEFT) && !rm_on()) return;
     if (hk_menu != ~0u && (int)(hk_menu - hk_frame) > 0) return;   /* highlights since the HUD was last drawn (and the menu after them) */
     if (frame_no - hk_frame > 60 * 120 && *(BYTE *)0x03BE148D <= 3 && !rm_on()) return;         /* two minutes without the HUD: not a cut-in */
     {
@@ -19157,7 +19180,8 @@ static int si_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
  * contents; every sprite piece in the box's area then scales around one point:
  *   stadium and weather (y 816..974 of 1024)   bottom centre
  *   match title with the emblems (219..558)    top centre
- *   line-ups, emblem on top (85..894)          the outer edge (left / right), half-way up
+ *   line-ups, emblem on top (85..894)          the outer edge (left / right), half-way up; that edge goes on the HUD margin (hud_edge:
+ *                                              NikoLiberty4 2026-12-31, they stood at the old 4:3 place), with ScoreboardInCorner
  * The commentary box (intro_box, ib_hit) around the right margin; right of it nothing shrinks, so the page waiting past the
  * screen's edge stays outside */
 static int in_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride)
@@ -19167,11 +19191,12 @@ static int in_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
         {-0.4453125f, -0.0078125f, 70, 900, 489, -1}, {0.0078125f, 0.4453125f, 70, 900, 489, 1}};
     static unsigned fr[4] = {~0u, ~0u, ~0u, ~0u}, last[4];
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, u0 = 1e9f, u1 = -1e9f, H = *(int *)0x00F83FE4 / 1024.0f, c = RT_W * 0.5f,
-          w = RT_W * (g_k < 1.0f ? g_k : 1.0f), sc = opt.hud_scale * 0.01f, ax, ay;
+          w = RT_W * (g_k < 1.0f ? g_k : 1.0f), sc = opt.hud_scale * 0.01f, ax, ay, dx = 0;
     UINT i, nv = n + 2;
     int k, hit = ib_hit;
     ib_hit = 0;
-    if (opt.hud_scale == 100 || !is_sprite_caller(ret) || t != D3DPT_TRIANGLESTRIP || stride < 20 || stride > 64 || nv > 16) return 0;
+    if ((opt.hud_scale == 100 && !opt.board) || !is_sprite_caller(ret) || t != D3DPT_TRIANGLESTRIP || stride < 20 || stride > 64 || nv > 16) return 0;
+    if (hit && opt.hud_scale == 100) return 0;
     if (hit) {
         ax = hud_edge(1); ay = 976.0f * H;
         for (i = 0; i < nv; i++) {
@@ -19207,9 +19232,11 @@ static int in_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
     if (k == 4 || top == 4) return 0;
     ax = bx[k].side < 0 ? c + bx[k].x0 * w : bx[k].side > 0 ? c + bx[k].x1 * w : c;
     ay = bx[k].ay * H;
+    if (bx[k].side && opt.board) dx = floorf(hud_edge(bx[k].side) - ax + 0.5f);     /* whole pixels: the letters stay sharp */
+    if (opt.hud_scale == 100 && dx == 0) return 0;
     for (i = 0; i < nv; i++) {
         float *v = (float *)((BYTE *)data + i * stride);
-        v[0] = ax + (v[0] - ax) * sc;
+        v[0] = ax + dx + (v[0] - ax) * sc;
         v[1] = ay + (v[1] - ay) * sc;
     }
     return 1;
@@ -19218,7 +19245,10 @@ static int in_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
  * band (95CEE1, 6 triangles, x 296..728 of 1024, y 859..910), drawn twice, then the position badge (28 x 15 texels of a 128x128
  * sheet) and the name (95AA91). It scales with UI Scale around the same point as the scorer info; with the Modern scoreboard
  * it is not drawn. Told from other bars like it by the badge, which comes after the band: known from the frame before (a
- * new bar's first frame is left out). 0 = not a piece of it, 1 = scaled, 2 = not to be drawn */
+ * new bar's first frame is left out). Not on the replay screen with the player's controls: a player's bar there is the same one, and
+ * shrank and sank beside the ball's, which has no badge and stays as the game has it like the rest of that screen (NikoLiberty4
+ * 2026-12-31). 0 = not a piece of it, 1 = scaled, 2 = not to be drawn */
+static unsigned ru_fr = ~0u - 9;        /* the replay screen's upper boxes: last frame (ru_piece) */
 static int pb_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride)
 {
     static unsigned fr = ~0u - 9, since, badge = ~0u - 9;      /* last frame of the band, its first one, last frame of the badge */
@@ -19227,7 +19257,7 @@ static int pb_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
           sc = opt.hud_scale * 0.01f, ay = H * (962.0f / 1024.0f);
     UINT i, nv = n + 2;
     if ((ret != 0x0095CEE1 && ret != 0x0095AA91) || t != D3DPT_TRIANGLESTRIP || stride != 28 || (n != 2 && n != 6) || !hud_w() ||
-        *(DWORD *)0x03BECC60 != 8 || GAME_PAUSED || frame_no - sc_fr <= 1) return 0;
+        *(DWORD *)0x03BECC60 != 8 || GAME_PAUSED || frame_no - sc_fr <= 1 || frame_no - ru_fr <= 2 || frame_no - bp_bare <= 2) return 0;
     for (i = 0; i < nv; i++) {
         const float *q = (const float *)((const BYTE *)data + i * 28);
         if (q[0] < x0) x0 = q[0];
@@ -19500,9 +19530,13 @@ static void tx_outline(IDirect3DDevice8 *d, const void *data, float ry)
 /* The free kick distance ("22M", top centre): letters of 95E106, each a strip of 4 vertices of 24 bytes. In play it stands where the
  * game puts it and follows UIScale round the top centre, in a match as in Training. Paused, the game goes on drawing it, and the
  * pause menu's rules took its letters for theirs and moved them (NikoLiberty4 2026-12-27); the place alone does not tell them from the
- * controller number beside "PAUSE", so the letters of the last frame in play are kept (dt_box) and only the same ones count */
+ * controller number beside "PAUSE", so the letters of the last frame in play are kept (dt_box) and only the same ones count.
+ * Classic with the custom font: digits as high and as far apart as the clock's and level with them (NikoLiberty4 2026-12-31; they were
+ * smaller, closer and a little lower). Measured at 1080 lines: middle of the ink 87.2, the clock's 30.75 below hud_ty */
+#define DT_K 1.18f              /* the clock's digit height to this text's */
+#define DT_GAP (4.1f / 1080)    /* more room between two letters, of the height */
 static struct { float x0, x1, y0; } dt_box[8];
-static int dt_n;
+static int dt_n, dt_all = 3;    /* letters so far in this frame / in the last whole one */
 static unsigned dt_fr, dt_live;         /* last frame in play with a distance / last frame in play */
 static void dt_tick(void) { if (!GAME_PAUSED) dt_live = frame_no; }
 static int dt_piece(IDirect3DDevice8 *d, void *data, float x0, float x1, float y0, float y1)      /* 1: drawn here */
@@ -19515,8 +19549,17 @@ static int dt_piece(IDirect3DDevice8 *d, void *data, float x0, float x1, float y
         if (i == dt_n || abs((int)(dt_live - dt_fr)) > 2) return 0;
     } else {
         static int nl;
-        if (dt_fr != frame_no) { dt_fr = frame_no; dt_n = i = 0; if (nl < 3) { nl++; lg("DIST x %.0f..%.0f y %.0f..%.0f\n", x0, x1, y0, y1); } }
+        if (dt_fr != frame_no) { if (dt_n) dt_all = dt_n; dt_fr = frame_no; dt_n = i = 0; if (nl < 3) { nl++; lg("DIST x %.0f..%.0f y %.0f..%.0f\n", x0, x1, y0, y1); } }
         if (i == dt_n && dt_n < 8) { dt_box[dt_n].x0 = x0; dt_box[dt_n].x1 = x1; dt_box[dt_n++].y0 = y0; }
+    }
+    if (!opt.modern && opt.sharp_font) {
+        float gx = (i - (dt_all - 1) * 0.5f) * DT_GAP * h * RT_W / h * g_k * 0.75f, cy = hud_ty() + h * (30.75f / 1080);
+        int j;
+        for (j = 0; j < 4; j++) {
+            float *v = (float *)((BYTE *)data + j * 24);
+            v[0] = c + (v[0] - c) * DT_K + gx;
+            v[1] = cy + (v[1] - h * (87.2f / 1080)) * DT_K;
+        }
     }
     hud_scale_any(data, 24, c, hud_ty());
     vp_use(d, 1);
@@ -19787,7 +19830,6 @@ static int rm_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stri
 #define RU_CUT 0.0450f          /* what each of its sides moves inwards; the shift of the others */
 static void ru_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT stride)
 {
-    static unsigned fr = ~0u - 9;
     float e[4], H = (float)*(int *)0x00F83FE4, hw = RT_W * 0.5f * g_k, c = RT_W * 0.5f, u0 = 9, u1 = -9, v0 = 9, v1 = -9, m, k = 0;
     UINT i, nv = verts_for(t, n), tw = 0, th = 0;
     int kind = -1, box, ground;
@@ -19808,8 +19850,8 @@ static void ru_piece(DWORD ret, D3DPRIMITIVETYPE t, UINT n, void *data, UINT str
     u0 *= tw; u1 *= tw; v0 *= th; v1 *= th;
     box = ret == 0x0095CEE1 && stride == 28 && n == 6 && tw == 128 && th == 128 && fabsf(u0 - 106) < 0.3f && fabsf(u1 - 114) < 0.3f && v0 > 23.7f && v1 < 32.3f;
     ground = ret == 0x0095CEE1 && stride == 28 && n == 2 && tw == 256 && th == 256 && u0 > 253.5f && v0 > 253.5f && ((const DWORD *)data)[4] == 0x66000000;
-    if ((box || ground) && e[2] < H * 0.045f) fr = frame_no;
-    if (frame_no - fr > 1) {
+    if ((box || ground) && e[2] < H * 0.045f) ru_fr = frame_no;
+    if (frame_no - ru_fr > 1) {
         if (ret == 0x0095E106 && frame_no - bp_bare <= 2 && e[3] < H * 0.11f && e[1] < c - 0.3f * hw) for (i = 0; i < nv; i++) { RUX(i) += RU_CUT * hw; RUY(i) += dy; }
         return;
     }
@@ -20082,6 +20124,10 @@ static HRESULT dpup_inner(IDirect3DDevice8 *d, D3DPRIMITIVETYPE t, UINT n, CONST
             if (v < v0) v0 = v;
             if (v > v1) v1 = v;
         }
+        /* the signs not shown wait left of the 4:3 picture, at the same height: beyond 16:9 that is on the screen. They were taken for the
+         * one shown, so all lay on top of each other and its black ground stayed behind (NikoLiberty4 2026-12-31, 2.4:1) */
+        if (nv <= 64 && (*(DWORD *)0x03BECC60 == 8 || *(DWORD *)0x03BECC60 == 14) && x1 <= RT_W * (1.0f - g_k) * 0.5f + 1.0f && x1 - x0 < RT_W * g_k * 0.1f &&
+            y0 > 60.0f * ky && y1 < 280.0f * ky) return D3D_OK;
         if (nv == 4) {
             tex_size(&tw, &th);
             if (tw == 256 && th == 256 && fabsf(u0 * 256 - 9) < 1.5f && fabsf(u1 * 256 - 52) < 1.5f &&
@@ -22150,6 +22196,12 @@ static BYTE *gs_slot(int L)
 }
 static void gs_place(void);
 static void gs_page_text(void);
+/* The Default prompt: Square (X on an Xbox controller), the same button in every layout, while Triangle is the game's own back
+ * (NikoLiberty4 2026-12-31). AFA5F0(button, text) adds a prompt to the bar, AFA660(button) takes it out */
+#define GS_DEF_BTN 0xB
+#define GS_DEF_BIT 4                    /* in 3A71294 */
+static void gs_defaults(void);
+static BYTE gs_back_cur;                /* the row back was pressed on */
 static void gs_flip(void)               /* L1 / R1: the other page */
 {
     int c = *(signed char *)0x03A7B8C8;
@@ -22160,6 +22212,7 @@ static void gs_flip(void)               /* L1 / R1: the other page */
     gs_place();
     gs_page_text();
     ((void (__cdecl *)(void))0x009EC9A0)();             /* the highlight */
+    ((void (__cdecl *)(void))0x009EC2F0)();             /* the help line of the row the cursor is on now */
     ((void (__cdecl *)(DWORD))0x009B8980)(0x8400F802);
     lg("SSPAGE page %d\n", gs_pg + 1);
 }
@@ -22197,8 +22250,10 @@ int __cdecl ss_engine(BYTE *cur, int mn, int mx, BYTE *tab, int cnt)
         at = frame_no;
         if (b != last) lg("SSPAGE buttons %08lX\n", b);
         r = (b & 0xF00) && !(last & 0xF00);
+        k = (b & GS_DEF_BIT) && !(last & GS_DEF_BIT);
         last = b;
         if (r) { gs_flip(); return 0; }
+        if (k) { gs_defaults(); return 0; }
     }
     for (k = 0; k < GS_N; k++) { memcpy(t8 + k * 16, gs_slot(gs_disp[k]), 16); t8[k * 16 + 0xC] = (BYTE)gs_skip(gs_disp[k], t8 + k * 16); old[k] = *(short *)(t8 + k * 16 + 2); }
     r = eng(cur, mn, GS_N - 1, t8, GS_N);
@@ -22209,6 +22264,8 @@ int __cdecl ss_engine(BYTE *cur, int mn, int mx, BYTE *tab, int cnt)
     }
     if (ch)
         ((void (__cdecl *)(DWORD))0x009B8980)(0x8400F803);   /* value sound */
+    if (r == 1) { gs_back_cur = *cur; *cur = 0; }       /* back: the game first goes to the OK row and leaves only from there; here from every
+                                                         * row, after gs_ask (NikoLiberty4 2026-12-31) */
     return r;
 }
 /* anchor records of the texts made for the page (label / value of the picture settings, 14, 15, then the page number), kept in
@@ -23092,6 +23149,106 @@ static void ss_mm_commit(void)
     lg("SSPAGE OK: RenderScale %d, Window Mode %d, UIScale %d, Quality %d, Resolution %ux%u, VSync %d\n", ss_mm_rs,
        ss_mm_wm, ss_mm_ui, ss_mm_q, res_n ? res_w[ss_mm_res] : 0, res_n ? res_h[ss_mm_res] : 0, ss_mm_vs);
 }
+/* The values the page was opened with. Back with any of them changed asks first (gs_ask, NikoLiberty4 2026-12-31); page 2's are in use and
+ * in the ini at once, so discarding puts them back */
+static int ss_was[9];
+static void ss_values(int *v)
+{
+    v[0] = ss_mm_rs; v[1] = ss_mm_wm; v[2] = ss_mm_ui; v[3] = ss_mm_q; v[4] = ss_mm_vs; v[5] = ss_mm_af;
+    v[6] = ss_mm_hr; v[7] = ss_mm_sk[0] | ss_mm_sk[1] << 1 | ss_mm_fl << 2;
+    v[8] = res_n ? res_w[ss_mm_res] << 16 | res_h[ss_mm_res] : 0;
+}
+static void gs_prompt(int on)
+{
+    if (on) ((void (__cdecl *)(int, const char *))0x00AFA5F0)(GS_DEF_BTN, tx(T_DEFAULT));
+    else ((void (__cdecl *)(int))0x00AFA660)(GS_DEF_BTN);
+}
+static struct { int pic[PIC_N], style, bright, curve; } gs_was;
+static void gs_remember(void)
+{
+    ss_values(ss_was);
+    memcpy(gs_was.pic, gs_pic, sizeof gs_was.pic);
+    gs_was.style = opt.style; gs_was.bright = opt.brightness; gs_was.curve = opt.crt_curve;
+}
+static int gs_changed(void)
+{
+    int now[9];
+    ss_values(now);
+    return memcmp(now, ss_was, sizeof now) || memcmp(gs_pic, gs_was.pic, sizeof gs_was.pic);
+}
+static void gs_discard(void)            /* page 1 is not in use yet: only page 2 */
+{
+    int i;
+    ss_mm_hr = opt.highres;                             /* what Presentation Style asks */
+    for (i = 0; i < PIC_N; i++) if (i != PIC_STYLE && i != PIC_BRIGHT && gs_pic[i] != gs_was.pic[i]) pic_set(i, gs_was.pic[i]);
+    if (opt.crt_curve != gs_was.curve) { opt.crt_curve = gs_was.curve; ini_put("CRT", "Curvature", opt.crt_curve); }
+    if (opt.style != gs_was.style) { opt.style = gs_was.style; style_apply(); ini_write(S_HUD, "PresentationStyle", style_name(), ini_path); }
+    if (opt.brightness != gs_was.bright) { opt.brightness = gs_was.bright; ini_put(S_GFX, "Brightness", opt.brightness); bright_filter(bright_get()); }
+    ini_changed();
+    lg("SSPAGE changes discarded\n");
+}
+/* The game's own Yes / No of Sound Settings, "Settings will not be applied. Continue?" in its language (9C22B0, called every frame: -1 still
+ * open, 0 yes, 1 no or back). 1: the page goes on closing; 0: this frame is done */
+static int gs_ask(void)
+{
+    static int up;
+    int a;
+    if (!gs_changed()) return 1;
+    if (!up) { up = 1; gs_prompt(0); }                  /* Default does nothing under the question */
+    a = ((int (__cdecl *)(DWORD))0x009C22B0)(*(BYTE *)0x00D53998);
+    if (a >= 0) up = 0;
+    if (a == 0) { gs_discard(); return 1; }
+    if (a == 1) { gs_prompt(1); *(BYTE *)0x03A7B8DC = 0; *(int *)0x03A7B8D8 = 2; }        /* back to the input step, as 9EC6D7 does */
+    return 0;
+}
+/* The Default button: both pages as with a new ini (NikoLiberty4 2026-12-31), that is with what the first start turns on: Borderless and
+ * Rendering Quality Max. Only the rows are set here: ss_mm_apply shows them, page 2 is in use at once and page 1 with OK, as after
+ * changes by hand. A greyed row stays as it is */
+static void gs_def_row(int slot, int v)
+{
+    BYTE *r = gs_slot(slot);
+    if (slot != 1 && gs_skip(slot, r)) return;          /* Resolution Scale: locked only in Fullscreen, which this leaves */
+    *(short *)(r + 2) = (short)v;
+}
+static void gs_defaults(void)
+{
+    gs_def_row(1, (100 - 25) / 25);                     /* Resolution Scale 100 % */
+    gs_def_row(2, 1);                                   /* Borderless: the monitor's size */
+    gs_def_row(4, 3);                                   /* Max */
+    gs_def_row(6, 1);
+    gs_def_row(14, 4);                                  /* 16x */
+    gs_def_row(13, 1);
+    gs_def_row(15, 0);
+    gs_def_row(16, 0);
+#if GS_FL
+    gs_def_row(11, fl_index(60));
+#endif
+    if (opt.style) {                                    /* also when greyed: the ini may keep Modern for later */
+        opt.style = 0;
+        style_apply();
+        ini_write(S_HUD, "PresentationStyle", style_name(), ini_path);
+        ini_changed();
+    }
+    gs_style_sync();
+    if (opt.brightness >= 0) {                          /* -1: the value of settings.exe */
+        opt.brightness = -1;
+        ini_put(S_GFX, "Brightness", -1);
+        ini_changed();
+        bright_filter(bright_get());
+    }
+    gs_pic[PIC_BRIGHT] = pic_get(PIC_BRIGHT);
+    gs_def_row(pic_slot[PIC_BRIGHT], gs_pic[PIC_BRIGHT]);
+    pic_show(PIC_BRIGHT);
+    gs_def_row(pic_slot[PIC_CONTRAST], 10);
+    gs_def_row(pic_slot[PIC_SATUR], 10);
+    gs_def_row(pic_slot[PIC_HUE], 10);                  /* 0 */
+    gs_def_row(pic_slot[PIC_CRT], 0);
+    gs_def_row(pic_slot[PIC_VISION], 0);
+    gs_def_row(pic_slot[PIC_BOLD], 0);
+    ((void (__cdecl *)(void))0x009EC9A0)();             /* the arrows of the row the cursor is on */
+    ((void (__cdecl *)(DWORD))0x009B8980)(0x8400F803);
+    lg("SSPAGE defaults\n");
+}
 /* the game's text records moved by gs_place go back (page closed, or built again after a core reload) */
 static void gs_restore(void)
 {
@@ -23165,11 +23322,15 @@ int __cdecl ss_page(void)
         gs_restore();                                   /* left moved by a core reloaded while the page was open */
         ss_labels(1);
     }
+    if (st == 3 && !ss_mm_done && *(BYTE *)0x03A7B8D0 == 1) {
+        *(BYTE *)0x03A7B8C8 = gs_back_cur;              /* the bar is still there */
+        if (!gs_ask()) return 0;
+    }
     if (st == 3 && !ss_mm_done) {   /* 3A7B8D0 = the input step's result: 2 OK (confirm: engine 9C24F0 copies each
                                      * row's value into its saved slot, "decide" sound), 1 back (cancel sound) */
         ss_mm_done = 1;
         if (*(BYTE *)0x03A7B8D0 == 2) ss_mm_commit();
-        else lg("SSPAGE left without OK (%d): changes discarded\n", *(BYTE *)0x03A7B8D0);
+        else lg("SSPAGE left with back\n");
     }
     if (st == 3) {      /* the exit must not save our values. It copies rows 1-6 into the sound configuration 8612E0()
                          * (OK: 9EC210) and applies that (Audio, volumes): the rows get the configuration's current
@@ -23193,6 +23354,8 @@ int __cdecl ss_page(void)
     if (st == 0) {
         ss_labels(0);
         ss_mm_setup();
+        gs_remember();
+        gs_prompt(1);
         lg("SSPAGE built: value texts %08lX %08lX %08lX\n", ss_val_obj[1], ss_val_obj[2], ss_val_obj[3]);
         {   /* layout element array [3A79AE4] (rows 1-3 value texts at +1C/+20/+24) and the bars 3A7B844.. */
             DWORD *A = *(DWORD **)0x03A79AE4, *B = (DWORD *)0x03A7B844;
@@ -23341,6 +23504,7 @@ int __cdecl ss_page(void)
     }
     if (st == 3 && *(int *)0x03A7B8D8 == 0) {
         ss_mm = 0;
+        gs_prompt(0);                                   /* the next page's prompts can be the same set, which the game leaves as it is */
         memset(gs_pic_text, 0, sizeof gs_pic_text); gs_st_tx[0] = gs_st_tx[1] = 0;
         ss_hr_text = ss_af_text = ss_sk_text[0] = ss_sk_text[1] = gs_page_tx = 0;
         ss_fl_text = 0;
@@ -24096,8 +24260,31 @@ static void stad_tick(void)
             ((void (__cdecl *)(DWORD, int, int))0x00B41D50)(*(DWORD *)(e + 4), p, stad_part_on(now, o, p) ? 1 : stad_preq[k][p]);
     }
 }
+/* Match entrance (NikoLiberty4 2026-12-31: holes in the stands at the sides). Each camera clip of its stadium views starts with a script
+ * that hides sections (895600, call at 895640) and ad board parts (call at 895673) outside the 4:3 picture. stad_clips.h lists what can stay
+ * per stadium and clip. A clip not in it (the night and rain files have some of their own): the parts that hardly ever stand in the way.
+ * The aerial views of a clear night (camera far outside the stadium) stay the game's own (NikoLiberty4). Returns 1 and the two masks of
+ * parts to keep for the clip that starts now, or 0 */
+#include "stad_clips.h"
+static int stad_clip(DWORD *sec, DWORD *part)
+{
+    const DWORD *set = *(const DWORD **)0x03B84BDC, *c;
+    int idx = *(short *)0x01245F80, st = *(BYTE *)0x03B84BA0, i;
+    DWORD h = 2166136261u;
+    if (!opt.stadium || !opt.enabled || *(DWORD *)0x03BECC60 != 9 || !set || idx < 0 || idx >= (int)set[0] || st > 35) return 0;
+    c = (const DWORD *)set[1 + idx];
+    if (fabsf(((const float *)c)[3]) > 40000.0f || fabsf(((const float *)c)[5]) > 40000.0f) return 0;
+    for (i = 1; i < 18; i++) h = (h ^ c[i]) * 16777619u;        /* length, then the camera's way */
+    for (i = stad_clip_at[st]; i < stad_clip_at[st + 1]; i++)
+        if (stad_clips[i].hash == h) { *sec = stad_clips[i].sec; *part = stad_clips[i].part; return 1; }
+    *sec = 0x3D7FF;                                     /* 0-10, 12, 14-17 */
+    *part = 0x3FFFFFFF & ~(0x2A4u << 20);               /* all but the third board's 2, 5, 7 and 9 */
+    return 1;
+}
 static void __cdecl stad_section(int idx, int on)
 {
+    DWORD cs, cp;
+    if (!on && (DWORD)__builtin_return_address(0) == 0x00895645 && idx >= 0 && idx < 27 && stad_clip(&cs, &cp) && cs >> idx & 1) on = 1;
     if (idx >= 0 && idx < 64) { stad_req[idx] = (BYTE)on; stad_seen[idx] = 1; }
     if (stad_sec_on(stad_mode(), idx)) on = 1;
     STAD_TABLE[idx * 0x60 + 0x51] = (BYTE)on;
@@ -24107,6 +24294,9 @@ static void __cdecl stad_part(int idx, int part, int on)
     BYTE *e = STAD_TABLE + idx * 0x60;
 
     int b = stad_bidx(idx);
+    DWORD cs, cp;
+    if (!on && b >= 0 && part >= 0 && part < 10 && (DWORD)__builtin_return_address(0) == 0x00895678 && stad_clip(&cs, &cp)
+        && cp >> (b * 10 + part) & 1) on = 1;
     if (b >= 0 && part >= 0 && part < 32) stad_preq[b][part] = (signed char)(on != 0);
     if (stad_part_on(stad_mode(), idx, part)) on = 1;
     /* Quality Max: the stands (14-17) keep the 3D crowd (part 2) and hide the flat one (part 3) on every camera
@@ -25047,6 +25237,11 @@ static int mt_orig(int m) { int i = (m + 2) / 5 - 1; return i < 0 ? 0 : i > 5 ? 
 static int mt_ext(int m) { int i; for (i = 0; i < 14; i++) if (mt_list[i] == m) return i; return 5; }
 /* 3BE0950 was last set by: 0 not known (core loaded since), 1 Exhibition's page, 2 a League / Cup / Master League match */
 static int mt_src, mt_comp;             /* mt_comp: that competition's minutes */
+/* Another mod sets the match time (Timeunlocker.dll, NikoLiberty4 2026-12-31): no time value is touched, neither the clock nor
+ * the menus. Only the hooks of mt_seen stay, which then pass the game's own value on: the scoreboard's competition logo needs
+ * to know whether a match belongs to a competition (cl_src) */
+static int mt_off;
+static int mt_seen(DWORD va) { return va == 0x009F36DF || va == 0x00670D00 || va == 0x006714DA || va == 0x00671780; }
 static void mt_update(void)             /* N from 3BE0950 (and our minutes when they belong to it) */
 {
     int c = *(BYTE *)0x03BE0950, own = mt_src == 2 ? mt_comp : mt_min;
@@ -25082,6 +25277,7 @@ int __cdecl mt_close(void)
 {
     int v = *(short *)0x03A7DD24, m = v >= 0 && v < 14 ? mt_list[v] : 10;
     mt_src = cl_src = 1;
+    if (mt_off) return *(BYTE *)0x03A7DD24;
     if (m != mt_min) { mt_min = m; ini_put("Match", "Time", m); lg("MATCHTIME %d min (game choice %d)\n", m, mt_orig(m)); }
     return mt_orig(m);
 }
@@ -25296,8 +25492,9 @@ int __cdecl mt_row_get(void)            /* in place of 665760() where a page fil
 }
 int __cdecl mt_comp_start(void)         /* in place of 665760() where a competition's match sets 3BE0950 */
 {
-    mt_comp = mt_comp_min();
     mt_src = cl_src = 2;
+    if (mt_off) return ((int (__cdecl *)(void))0x00665760)();
+    mt_comp = mt_comp_min();
     lg("MATCHTIME competition match: %d min\n", mt_comp);
     return mt_orig(mt_comp);
 }
@@ -25454,6 +25651,51 @@ __attribute__((naked)) void mo_lay_stub(void)       /* at 958390: push esi; mov 
     __asm__ volatile("pushl 4(%esp)\n\tcall _mo_check\n\taddl $4, %esp\n\tpushl %esi\n\tmovl 8(%esp), %esi\n\t"
                      "pushl $0x00958395\n\tret\n");
 }
+/* ---- Pictures that are gone -------------------------------------------------------------------------
+ * The game's 2D pictures are records in a list (first at 3A67EE0, next at +4); a sprite points at its record at +D0. A menu that
+ * changes a picture frees the old record, loads the new one and gives it to the sprite; when nothing could be loaded, 951E00 and
+ * B3C090 leave the sprite as it is, so it still points at the freed record. The next draw then reads whatever is in that memory now:
+ * the game closed while moving over the saves in Load Data, whose team emblem (picture 7346) is changed on every move (reported for
+ * v0.1.1). The draw loop 95AB40 asks here first: a sprite whose record is gone is taken off the screen, until the game shows it again. */
+#define GONE_N 2048
+static DWORD gone_tab[GONE_N];
+static int gone_ok, gone_lines;             /* gone_ok: gone_tab holds the list as it is now; 0 = read it again */
+static int gone_find(DWORD rec)           /* 1 = in the table, 0 = not, -1 = the list is too long for it */
+{
+    DWORD r, h;
+    int n = 0;
+    if (!gone_ok) {
+        memset(gone_tab, 0, sizeof gone_tab);
+        for (r = *(DWORD *)0x03A67EE0; r; r = *(DWORD *)(r + 4)) {
+            if (++n > GONE_N / 2) return -1;
+            for (h = (r >> 4) % GONE_N; gone_tab[h]; h = (h + 1) % GONE_N) ;
+            gone_tab[h] = r;
+        }
+        gone_ok = 1;
+    }
+    for (h = (rec >> 4) % GONE_N; gone_tab[h]; h = (h + 1) % GONE_N) if (gone_tab[h] == rec) return 1;
+    return 0;
+}
+DWORD __cdecl gone_check(BYTE *sprite, DWORD rec)     /* the record to draw, 0 = none */
+{
+    if (!rec || gone_find(rec)) return rec;
+    gone_ok = 0;                          /* a record made since the list was read? */
+    if (gone_find(rec)) return rec;
+    *(DWORD *)(sprite + 0xD0) = 0;
+    sprite[0x118] = 0;
+    if (gone_lines++ < 20) lg("PICTURE: sprite %p had a freed picture (%08lX), hidden\n", (void *)sprite, rec);
+    return 0;
+}
+__attribute__((naked)) void gone_stub(void)           /* at 95AB8D: mov ebp, eax; test ebp, ebp; je 95ABA7 */
+{
+    __asm__ volatile("pushl %eax\n\tpushl %esi\n\tcall _gone_check\n\taddl $8, %esp\n\tmovl %eax, %ebp\n\ttestl %ebp, %ebp\n\tje 1f\n\t"
+                     "pushl $0x0095AB93\n\tret\n1:\tpushl $0x0095ABA7\n\tret\n");
+}
+void __cdecl gone_free(void *rec)                     /* at 95372F, for 45BC50: a record's memory is freed */
+{
+    gone_ok = 0;
+    ((void (__cdecl *)(void *))0x0045BC50)(rec);
+}
 typedef struct { DWORD va; const char *name; BYTE n; BYTE old[16]; BYTE new_[16]; } PATCH;
 static const PATCH patches[] = {
     /* 1.1 hor+ 3D: projection _11 (F84260) *= k via a cave in int3 padding (operand filled at runtime) */
@@ -25475,6 +25717,8 @@ static const PATCH patches[] = {
     {0x00AFE082, "help width 4", 6, {0xD9,0x05,0xB0,0xB7,0xB8,0x00}, {0xD9,0x05,0,0,0,0}},
     {0x00AFE119, "help left end", 6, {0xD8,0x0D,0x28,0xD8,0xB7,0x00}, {0xD8,0x0D,0,0,0,0}},
     /* 2.5 2D culling rectangle: 95DCE0 jumps to cull_setup in this DLL (target filled at runtime) */
+    {0x0095AB8D, "picture guard", 6, {0x8B,0xE8,0x85,0xED,0x74,0x14}, {0xE9,0,0,0,0,0x90}},
+    {0x0095372F, "picture guard free", 5, {0xE8,0x1C,0x85,0xB0,0xFF}, {0xE8,0,0,0,0}},
     {0x0095DCE0, "2D cull", 5, {0xD9,0x05,0xA8,0xAD,0xB8}, {0xE9,0,0,0,0}},
     /* 3.1 camera zoom: the focal setter 65C710 jumps to focal_hook (target filled at runtime) */
     {0x0065C710, "camera focal", 5, {0xD9,0x44,0x24,0x04,0xD8}, {0xE9,0,0,0,0}},
@@ -25856,16 +26100,40 @@ static void log_states(void)
 }
 
 static int patched;
-static void apply_patches(void)
+static BYTE p_skip[sizeof patches / sizeof *patches];   /* left out: another mod's match time (mt_off) */
+static int p_differs(const PATCH *p)    /* neither the game's code nor already ours */
+{
+    return IsBadReadPtr((void *)p->va, p->n) || (memcmp((void *)p->va, p->old, p->n) && memcmp((void *)p->va, p->new_, p->n));
+}
+static void mt_check(void)              /* sets mt_off and p_skip */
 {
     UINT i;
+    int pg = 1;
+    const char *why = GetModuleHandleA("timeunlocker.dll") ? "Timeunlocker.dll is loaded" : NULL;
+    DWORD at = 0;
+    for (i = 0; i < sizeof patches / sizeof *patches; i++)
+        if (!strncmp(patches[i].name, "match time", 10) && p_differs(&patches[i])) { at = patches[i].va; break; }
+    mt_off = why || at;
+    for (i = 0; i < sizeof patches / sizeof *patches; i++)
+        p_skip[i] = mt_off && !strncmp(patches[i].name, "match time", 10) && (!mt_seen(patches[i].va) || p_differs(&patches[i]));
+    /* the guard only with both of its places as the game has them (otherwise: without it, as before) */
+    for (i = 0; i < sizeof patches / sizeof *patches; i++) if (!strncmp(patches[i].name, "picture guard", 13) && p_differs(&patches[i])) pg = 0;
+    for (i = 0; i < sizeof patches / sizeof *patches; i++) if (!pg && !strncmp(patches[i].name, "picture guard", 13)) p_skip[i] = 1;
+    if (!pg) lg("PICTURE: changed by another mod, no guard against freed pictures\n");
+    if (mt_off) lg("MATCHTIME off: %s (first changed code: %08lX) - the match time is left to the other mod\n", why ? why : "changed by another mod", at);
+}
+static void apply_patches(void)
+{
+    UINT i, skipped = 0;
     DWORD old;
     if (patched) return;
     patched = 1;
     ini_load();
     mo_init();
+    mt_check();
     for (i = 0; i < sizeof patches / sizeof *patches; i++) {
         const PATCH *p = &patches[i];
+        if (p_skip[i]) { skipped++; continue; }
         if (IsBadReadPtr((void *)p->va, p->n) || memcmp((void *)p->va, p->old, p->n)) {
             if (!memcmp((void *)p->va, p->new_, p->n)) continue;   /* already patched exe: fine */
             lg("PATCH: unknown PES6.exe (%s at %08lX differs) - widescreen NOT applied\n", p->name, p->va);
@@ -25875,6 +26143,7 @@ static void apply_patches(void)
     for (i = 0; i < sizeof patches / sizeof *patches; i++) {
         const PATCH *p = &patches[i];
         BYTE buf[16];
+        if (p_skip[i]) continue;
         memcpy(buf, p->new_, p->n);
         /* the float operands point at this DLL's k values, so the aspect can change at runtime */
         if (p->va == 0x004099D1) *(float **)(buf + 2) = &g_k;
@@ -25954,6 +26223,8 @@ static void apply_patches(void)
         if (p->va == 0x00AFD420) *(DWORD *)(buf + 1) = (DWORD)foa_stub - (p->va + 5);
         if (p->va == 0x007CB8D0) *(DWORD *)(buf + 1) = (DWORD)tm_stub - (p->va + 5);
         if (p->va == 0x0095E064) *(DWORD *)(buf + 1) = (DWORD)hl_letter_stub - (p->va + 5);
+        if (p->va == 0x0095AB8D) *(DWORD *)(buf + 1) = (DWORD)gone_stub - (p->va + 5);
+        if (p->va == 0x0095372F) *(DWORD *)(buf + 1) = (DWORD)gone_free - (p->va + 5);
         if (p->va == 0x0094EAE0) *(DWORD *)(buf + 1) = (DWORD)mo_pic_stub - (p->va + 5);
         if (p->va == 0x00958390) *(DWORD *)(buf + 1) = (DWORD)mo_lay_stub - (p->va + 5);
         if (p->va == 0x00959639) *(DWORD *)(buf + 1) = (DWORD)kn_stub - (p->va + 5);
@@ -26004,8 +26275,8 @@ static void apply_patches(void)
     }
     FlushInstructionCache(GetCurrentProcess(), NULL, 0);
     patched = 2;
-    mt_rows(1);
-    lg("PATCH: %u in-memory patches applied\n", (unsigned)(sizeof patches / sizeof *patches));
+    if (!mt_off) mt_rows(1);
+    lg("PATCH: %u in-memory patches applied, %u left out\n", (unsigned)(sizeof patches / sizeof *patches) - skipped, skipped);
 }
 
 /* ---- Camera height --------------------------------------------------------------------------------
@@ -26053,9 +26324,10 @@ static void restore_patches(void)
     UINT i;
     DWORD old;
     if (patched == 2) {
-        mt_rows(0);
+        if (!mt_off) mt_rows(0);
         for (i = 0; i < sizeof patches / sizeof *patches; i++) {
             const PATCH *p = &patches[i];
+            if (p_skip[i]) continue;
             VirtualProtect((void *)p->va, p->n, PAGE_EXECUTE_READWRITE, &old);
             memcpy((void *)p->va, p->old, p->n);
             VirtualProtect((void *)p->va, p->n, old, &old);

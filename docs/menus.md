@@ -51,6 +51,7 @@ Each setting has a number in `enum { PIC_STYLE, PIC_BRIGHT, ... PIC_N }`. The ar
 | 9 | `pic_text()` | The words for each value |
 | 10 | `gs_rows[1]` (second list) | The slot number, where the row should appear |
 | 11 | `gs_help[]` | The help line (`T_...`), at the slot's position |
+| 12 | `gs_defaults()` | The default value, for the **Default** prompt (Square) in Graphics Settings: `gs_def_row(slot, value)` |
 
 **Slots.** Graphics Settings has `GS_SLOTS` (20) slots, 0 to 19. **None is free** (15 is Skip Intro and 16 is Skip Gameplay Demo since 2026-12-26, 18 is Presentation Style since 2026-12-27). For a new one, raise `GS_SLOTS` and add to the end of `gs_help[]`. A slot is only an identity; the order on screen comes from `gs_rows`.
 
@@ -58,7 +59,7 @@ Each setting has a number in `enum { PIC_STYLE, PIC_BRIGHT, ... PIC_N }`. The ar
 
 ## 2. Graphics Settings row (page 1)
 
-Values here are applied when the player chooses OK. The example adds **Intro Video** in slot 15. It was written before the real **Skip Intro** (15) and **Skip Gameplay Demo** (16) rows existed, so use it as a pattern, with a new slot 20 (raise `GS_SLOTS` to 21; 0 to 19 are taken); search `ss_sk_` in `ws6.c` to see the real rows.
+Values here are applied when the player chooses OK. Back asks first whether to discard them. The example adds **Intro Video** in slot 15. It was written before the real **Skip Intro** (15) and **Skip Gameplay Demo** (16) rows existed, so use it as a pattern, with a new slot 20 (raise `GS_SLOTS` to 21; 0 to 19 are taken); search `ss_sk_` in `ws6.c` to see the real rows.
 
 | Step | Where | What to add |
 |---|---|---|
@@ -73,6 +74,8 @@ Values here are applied when the player chooses OK. The example adds **Intro Vid
 | 9 | `ss_page()`, **two** places | Reset the text object to 0 where `ss_af_text` is reset. If you miss one, the game may write to a text that is gone |
 | 10 | `ss_mm_commit()` | Store the new value and save it |
 | 11 | `gs_help[]` | The help line for slot 15 (`T_...`) |
+| 12 | `gs_defaults()` | The default value, for the **Default** prompt (Square): `gs_def_row(slot, value)` |
+| 13 | `ss_values()` | The value shown, so that Back knows it was changed and asks |
 
 Slots 15 and 16 have their places in `gs_place()` through `gs_heap[PIC_N + 1]` and `gs_heap[PIC_N + 3]`. For slot 20, make `gs_heap` one entry longer where it is allocated and add a matching `rec[20][0]` and `rec[20][1]` line in `gs_place()`.
 

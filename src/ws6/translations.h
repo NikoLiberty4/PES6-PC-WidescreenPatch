@@ -18,6 +18,9 @@
 TXT(ON,            EN("On"), FR("On"), DE("An"), IT("On"), ES("On"), PL("Wł."))
 TXT(OFF,           EN("Off"), FR("Off"), DE("Aus"), IT("Off"), ES("Off"), PL("Wył."))
 
+/* button prompt at the bottom of Graphics Settings: every row back to its default (2026-12-31) */
+TXT(DEFAULT,       EN("Default"), FR("Par défaut"), DE("Standard"), IT("Predefinito"), ES("Predeterminado"), PL("Domyślne"))
+
 /* ---- Main menu > Options ------------------------------------------------------------------------------- */
 TXT(GRAPHICS_SETTINGS,
     EN("Graphics Settings"),

@@ -24,9 +24,10 @@ Other mods change code as well. If the first byte is `E9` (a jump), something is
 
 | Address | Type | Meaning |
 |---|---|---|
-| `03BECC60` | dword | What the program is doing: 2 logos, 3 start screen and demo, 4 main menu, 8 match, 14 (decimal) training |
+| `03BECC60` | dword | What the program is doing: 2 logos, 3 start screen and demo, 4 main menu, 6 Edit mode, 8 match, 14 (decimal) training |
 | `03BECC68` | dword | Step within that state |
 | `03BE1475` | byte | 1 while the match is paused |
+| `03BE1495` | byte | 1 once the match is being left (Quit Match confirmed in the pause menu, or the match is over); 0 again at the next match's start |
 | `00F83FD0` | dword | The game window (`HWND`) |
 | `00F83FD8`, `00F83FDC` | dword | Resolution: width, height |
 | `00F83FE0`, `00F83FE4` | dword | Size of the picture the game draws into: see [the canvas](README.md#the-canvas) |
@@ -75,7 +76,8 @@ DWORD picture = *(DWORD *)(sprite + 0xD8);      /* 0x067001B0 = the cursor's tri
 
 | Address | What the patch does there |
 |---|---|
-| `0040D04C`, `0040CF1C` | Multiplies the horizontal scale of the 3D projection (`00F84260`, float) by k, so a wide screen shows more of the pitch |
+| `0040CF1C` | Multiplies the horizontal scale of the 3D projection (matrix at `00F840E0`) by k, so a wide screen shows more of the pitch |
+| `0040D04C` | The same for `00F84260` (float), from the matrix the game uses to decide what is in view and how detailed it is. Without it, things are missing at the sides |
 | `0087AED0`, `0087AED6` | The two constants that turn 2D units into pixels sideways, multiplied by k: all 2D becomes narrower round the middle |
 | `0095DCE0` | Widens the area outside which 2D pieces are skipped (limits at `03A68098` to `03A680A4`, floats) |
 
@@ -185,7 +187,7 @@ For the right plate, add `54` to the three `010D28..` addresses. The frame of a 
 |---|---|
 | pointer at `010D313C` | The pause menu. Dword `+18` cursor row, `+20` number of rows, byte `+154 + row` = 1 for a greyed row |
 | pointer at `00BEE2C8` | The open page: Camera Type or Screen Settings. Dword `+18` cursor row, `+20` number of rows |
-| `007B6100` | Builds Screen Settings |
+| `007B60E0` | Builds Screen Settings |
 | `007B58C0` | Draws its values again after a change |
 | `00BF1FE8` | Its rows' Left / Right functions, in pairs |
 | `00AFD420` | Registers a function for a button |
@@ -202,7 +204,7 @@ The game draws the menu at the top left of the 4:3 picture. In units of 512 x 44
 | `03A79B44` | dword | Cursor in the list below it, such as Options |
 | `03A79B48` | dword | Cursor one level further down, such as Language |
 | `03A79AD6` | word | Level that is open: 1 the list, 2 the one below it |
-| `03A79AE0` | dword | Set it to have the menu drawn again |
+| `03A79AE0` | dword | Requests to draw again, one bit each. For the main menu: `1` the menu, `4` the list below it, `20` the level after that; other screens have their own. `009C2720` `(address, bits)` adds a request without losing the others |
 | pointer at `03A79AE4` | | The elements of the page |
 | `009D83F0`, `009D84F0`, `009D86A0` | code | Input of those three levels |
 | `009B8980` | code | `(sound)`: menu sounds. `8400F802` cursor, `8400F803` value changed |
@@ -235,7 +237,7 @@ The buttons in prompts are characters of the game's font, for example `8287` up,
 | `00955B80` | `(text, string)` | Changes a text object's string, in UTF-8 |
 | `00955DC0` | `(text, &rgba)` | Changes its colour |
 | `009557E0` | `(parent, definition, number)` | Makes a new text object |
-| `00B0B4C0` | `(number, ...)` | Gives the string of a text number in the game's language |
+| `00B0B4C0` | `(text, number)` | Puts the text with that number, in the game's language, into a text object |
 
 A text object's place is its *record*, see [positions.md](positions.md#coordinates).
 
@@ -245,8 +247,58 @@ A text object's place is its *record*, see [positions.md](positions.md#coordinat
 |---|---|---|
 | `03BE0913` | byte | Camera type of the match |
 | `03BE0912` | byte | Kind of scene |
-| `0065C710` | code | `(float)`: sets the zoom |
+| `0065C710` | code | `(float)`: sets the zoom; every camera goes through it |
+| `01030F08` | float | The zoom in use, usually 1430 (1960 with Broadcasting 2 and 3). Lower shows more of the pitch. Only for reading: the game writes it again for every frame |
 | `0065D250`, `0065D290` | code | Set the camera's place, and the point it looks at |
+
+### Camera height
+
+Fixed values, read all the time: a change shows at once in a match. Negative is up, so -5000 is higher than -4000.
+
+| Address | Type | Camera | Original value |
+|---|---|---|---|
+| `00D35166` | signed 16-bit | Close | -2432 |
+| `00D35178` | signed 16-bit | Normal | -3835 |
+| `00D3518A` | signed 16-bit | Far | -5800 |
+| `00D3519C` | signed 16-bit | Wide | -6735 |
+| `00D351AE` | signed 16-bit | Bird's Eye | -23552 |
+| `00D351C0` | signed 16-bit | Broadcasting 1 | -3835 |
+| `00D351F6` | signed 16-bit | Zoom | -2151 |
+| `00D35208`, `00D3521A`, `00D3522C` | signed 16-bit | Vertical: Close, Normal, Far | -1894, -2642, -4069 |
+| `00BCD6A4`, `00BCD6CC`, `00BCD6E0`, `00BCD8AC` | float | Broadcasting 2 and 3, which share them: change all four | -3584 |
+
+The 16-bit ones are in a table at `00D35160`: 18 bytes for each camera type, the height at `+6` and the distance at `+8`.
+The Player camera does not use it. In the source: `cam_heights_apply`.
+
+### Camera zoom
+
+The values for play are numbers inside the game's code, so they can be changed like any other value. One change stays until the game is closed.
+
+| Address | Type | Cameras | Original value |
+|---|---|---|---|
+| `0086BCCD` | float | Close, Normal, Far, Wide, Bird's Eye, Broadcasting 1, Zoom | 1430 |
+| `0086C9EB` | float | The three Vertical cameras | 1430 |
+| `0086A359`, `0086A75A`, `0086A8A6`, `0086B681`, `0086B70A` | float | Broadcasting 2 and 3, one for each situation in play: change all five | 1960 |
+| `0086742D` | float | Where the zoom at kick-off ends, all cameras but Broadcasting 2 and 3 | 1430 |
+| `00867439` | float | The same for Broadcasting 2 and 3 | 1960 |
+
+Give the kick-off value the same number as your camera's, or the picture jumps when play starts. For example, 1000 instead of 1430 shows about 40 % more of the pitch.
+
+The patch does it another way: it hooks `0065C710` and multiplies the number, only for the calls made during play, because cutscenes and
+replays use the same function from about 60 places. In the source: `focal_hook`, with the return addresses of those calls in `cam_live_ret`.
+
+### With Cheat Engine
+
+The heights and the zoom can be tried without writing any code:
+
+1. Start a match **without this patch installed**. The patch sets the heights itself and multiplies the zoom, so the two would mix. With the patch, use its Camera Type page instead.
+2. Attach Cheat Engine to `PES6.exe`. No scan is needed: choose **Add Address Manually** and type the address as it is in the tables.
+3. Choose the type: **2 Bytes**, shown as signed, for the 16-bit heights; **Float** for the zoom and for Broadcasting 2 and 3. With another type the number looks meaningless.
+4. Compare with the original value in the table. If it is different, your `PES6.exe` is another version, or another mod has changed it: do not write there.
+5. Change the value once. The picture changes at once, and there is no need to freeze it.
+
+Do not use `01030F08` for this: the game puts its own number back within a frame, and freezing it only makes the picture flicker.
+The changes are lost when the game closes. To keep them, a module has to write the same values each time the game starts.
 
 ## Advice for your own project
 

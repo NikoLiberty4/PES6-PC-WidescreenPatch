@@ -131,3 +131,10 @@ Goal: smoother crowd animation than the original. Findings so far (debug code in
 - Suspected by NikoLiberty4 with Wine on a Mac. Watched once at 19:06, closed from the paused Training screen: window and process were gone
   within 2 seconds, widescreen6.log ends with "EXIT process ending". The session started at 14:17 has no such line (stuck or force quit: unknown).
 - When it happens again: do not force quit; note the screen and how it was closed, then `sample <pid of PES6.exe>` shows where it waits.
+
+## Custom scoreboards of mods (planned for v0.2, NikoLiberty4 2026-12-31)
+- Reported for v0.1.1: scoreboards installed in 0_text.afs / e_text.afs do not show. That is `mo_check`: it puts PES 6's own match pictures
+  and layouts over a mod's, on purpose, so that Classic and Modern fit.
+- With `sb_mod` = 1 the mod's stay and the core leaves the scoreboard alone (`opt.custom`); only the player's choice is missing.
+- Tried with a mod's files: under Kitserver pictures and layout load. In the game without Kitserver the match crashed while loading
+  (B47279, no memory for a 204 KB picture pack in place of 26 KB): needs a check of the size or more memory first.
