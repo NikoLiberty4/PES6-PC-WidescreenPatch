@@ -13,3 +13,6 @@ PES6.exe
 /tools/local/
 .DS_Store
 __pycache__/
+
+# private task list
+/TODO.md
